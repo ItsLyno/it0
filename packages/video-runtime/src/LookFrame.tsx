@@ -5,7 +5,8 @@ import * as jsxRuntime from "react/jsx-runtime";
 import * as remotion from "remotion";
 import * as kit from "./kit/index.ts";
 import { LookProvider } from "./kit/index.ts";
-import { checkDesign, compileLook, DESIGN_MODULE, loadDesign, loadLook } from "./loader.ts";
+import { checkDesign, compileLook, DESIGN_MODULE } from "./loader.ts";
+import { loadDesign, loadLook } from "./loadModule.ts";
 import type { ShownVersion } from "./preview/protocol.ts";
 
 const MODULES = { react: React, "react/jsx-runtime": jsxRuntime, remotion, "@studio/kit": kit };

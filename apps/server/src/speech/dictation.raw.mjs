@@ -221,6 +221,18 @@ process.on("message", async (message) => {
         audio = undefined;
       }
       process.send({ type: "t3-speech-reply", ok: true, text });
+    } else if (message.kind === "words") {
+      const timedSession = model.createSession(threads);
+      try {
+        const { words } = await timedSession.run(message.pcm, { timestamps: "word" });
+        process.send({
+          type: "t3-speech-reply",
+          ok: true,
+          words: words.map(({ text, t0Ms, t1Ms }) => ({ text, startMs: t0Ms, endMs: t1Ms })),
+        });
+      } finally {
+        timedSession.dispose();
+      }
     }
   } catch (error) {
     process.send({

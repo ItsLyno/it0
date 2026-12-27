@@ -23,6 +23,13 @@ type Reply = {
   readonly languages?: unknown;
   readonly revision?: number;
   readonly preview?: SpeechStreamText | null;
+  readonly words?: ReadonlyArray<TimedWord>;
+};
+
+export type TimedWord = {
+  readonly text: string;
+  readonly startMs: number;
+  readonly endMs: number;
 };
 
 // transcribe-cpp has an import-only export. Load its disk entry with require so
@@ -114,6 +121,25 @@ export async function listNativeSpeechGpuDevices(moduleUrl?: string) {
 
 /** Loads a model in an isolated process. "auto" retries on the CPU when GPU setup fails. */
 export async function loadNativeSpeechModel(
+  path: string,
+  signal: AbortSignal,
+  moduleUrl?: string,
+  acceleration = "auto",
+  vadPath?: string,
+): Promise<Omit<NativeModel, "transcribeWords">> {
+  return await loadWithCpuFallback(path, signal, moduleUrl, acceleration, vadPath);
+}
+
+export async function loadNativeWordTranscriber(
+  path: string,
+  signal: AbortSignal,
+): Promise<Pick<NativeModel, "transcribeWords" | "dispose">> {
+  return await loadWithCpuFallback(path, signal);
+}
+
+type NativeModel = Awaited<ReturnType<typeof loadNativeSpeechModelOnce>>;
+
+async function loadWithCpuFallback(
   path: string,
   signal: AbortSignal,
   moduleUrl?: string,
@@ -273,6 +299,11 @@ async function loadNativeSpeechModelOnce(
       const result = await send({ kind: "transcribe", pcm, options, filterSilence, vadPath });
       if (typeof result.text !== "string") throw new Error("Invalid speech process response.");
       return { text: result.text };
+    },
+    transcribeWords: async (pcm: Float32Array) => {
+      const { words } = await send({ kind: "words", pcm });
+      if (!words) throw new Error("Invalid speech process response.");
+      return words;
     },
     dispose,
   };

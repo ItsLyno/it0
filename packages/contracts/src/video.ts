@@ -177,6 +177,15 @@ export const StyleCoords = Schema.Struct({
 });
 export type StyleCoords = typeof StyleCoords.Type;
 
+export function styleLabel({ pace, effects }: StyleCoords) {
+  const calm = pace < 1 / 3;
+  const fast = pace > 2 / 3;
+  if (effects > 2 / 3) return calm ? "Cinematic" : fast ? "Hype" : "Polished";
+  if (effects < 1 / 3) return calm ? "Podcast" : fast ? "Jump-cut vlog" : "Balanced";
+  return "Balanced";
+}
+export type StyleLabel = ReturnType<typeof styleLabel>;
+
 const markBase = {
   id: Id,
   version: PositiveInt,
@@ -217,6 +226,14 @@ export const VideoVersion = Schema.Struct({
 });
 export type VideoVersion = typeof VideoVersion.Type;
 
+export const VideoFilmstrip = Schema.Struct({
+  intervalMs: PositiveInt,
+  frames: PositiveInt,
+  columns: PositiveInt,
+  rows: PositiveInt,
+});
+export type VideoFilmstrip = typeof VideoFilmstrip.Type;
+
 export const VideoMediaFile = Schema.Struct({
   mediaKey: VideoMediaKey,
   folder: VideoMediaFolder,
@@ -237,12 +254,60 @@ export const VideoExport = Schema.Union([
 ]);
 export type VideoExport = typeof VideoExport.Type;
 
+export const VideoProjectInput = Schema.Struct({ cwd: TrimmedNonEmptyString });
+export type VideoProjectInput = typeof VideoProjectInput.Type;
+
+export const VideoVersionInput = Schema.Struct({
+  ...VideoProjectInput.fields,
+  version: PositiveInt,
+});
+export type VideoVersionInput = typeof VideoVersionInput.Type;
+
 export const VideoProject = Schema.Struct({
-  root: Schema.String,
   isVideoProject: Schema.Boolean,
-  activeVersion: Schema.NullOr(PositiveInt),
   versions: Schema.Array(VideoVersionMeta),
   media: Schema.Array(VideoMediaFile),
   exports: Schema.Array(VideoExport),
 });
 export type VideoProject = typeof VideoProject.Type;
+
+export const VideoPreviewMedia = Schema.Struct({
+  kind: Schema.Literals(["video", "image"]),
+  relativeUrl: Schema.String,
+  filmstrip: Schema.NullOr(Schema.Struct({ ...VideoFilmstrip.fields, relativeUrl: Schema.String })),
+});
+export type VideoPreviewMedia = typeof VideoPreviewMedia.Type;
+
+export const VideoVersionView = Schema.Struct({
+  ...VideoVersion.fields,
+  media: Schema.Record(Schema.String, VideoPreviewMedia),
+});
+export type VideoVersionView = typeof VideoVersionView.Type;
+
+export const VideoMarkInput = Schema.Struct({ ...VideoProjectInput.fields, mark: VideoMark });
+export type VideoMarkInput = typeof VideoMarkInput.Type;
+
+export const VideoMarkResult = Schema.Struct({
+  mark: VideoMark,
+  /** Project-relative, for the agent that reads the mark. */
+  snapshotPath: Schema.String,
+  snapshotUrl: Schema.String,
+});
+export type VideoMarkResult = typeof VideoMarkResult.Type;
+
+export const VideoImportInput = Schema.Struct({
+  ...VideoProjectInput.fields,
+  folder: VideoMediaFolder,
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(255), Schema.isPattern(/^(?!\.)[^/\\]+$/u)),
+  sizeBytes: PositiveInt,
+});
+export type VideoImportInput = typeof VideoImportInput.Type;
+
+export const VideoImportResult = Schema.Struct({ uploadUrl: Schema.String });
+export type VideoImportResult = typeof VideoImportResult.Type;
+
+export class VideoError extends Schema.TaggedError<VideoError>()("VideoError", {
+  code: Schema.Literals(["invalid", "not_found", "tool_missing", "failed"]),
+  message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
+}) {}

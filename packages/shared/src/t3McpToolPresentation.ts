@@ -96,6 +96,7 @@ export type T3McpToolSummaryAction =
   | "html-preview"
   | "html-render"
   | "send-to-user"
+  | "video"
   | "feedback"
   | "tool-search";
 
@@ -486,6 +487,16 @@ const T3_MCP_TOOL_DEFINITIONS = {
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
+  video_guide: tool(["Read", "Reading", "Read", "the video guide"], "video"),
+  video_list_media: tool(["List", "Listing", "Listed", "video media"], "video"),
+  video_ingest: tool(["Prepare", "Preparing", "Prepared", "video media"], "video"),
+  video_get_transcript: tool(["Read", "Reading", "Read", "a video transcript"], "video"),
+  video_extract_frames: tool(["Extract", "Extracting", "Extracted", "video frames"], "video"),
+  video_list_versions: tool(["List", "Listing", "Listed", "video versions"], "video"),
+  video_read_version: tool(["Read", "Reading", "Read", "a video version"], "video"),
+  video_write_version: tool(["Save", "Saving", "Saved", "a video version"], "video"),
+  video_render_qc: tool(["Check", "Checking", "Checked", "video frames"], "video"),
+  video_export_mp4: tool(["Export", "Exporting", "Exported", "a video"], "video"),
   t3_feedback: tool(["Write", "Writing", "Wrote", "T3 feedback"], "feedback"),
   tool_search: tool(["Search", "Searching", "Searched", "T3 tools"], "tool-search"),
 } satisfies Record<string, T3McpToolDefinition>;

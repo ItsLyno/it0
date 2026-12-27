@@ -182,6 +182,8 @@ import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.t
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
+import * as VideoStudio from "./video/VideoStudio.ts";
+import { issueVideoImportUrl, videoMarkResult, videoVersionView } from "./video/videoHttp.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
@@ -3490,6 +3492,7 @@ const layerWsRpc = (
         const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
+        const videoStudio = yield* VideoStudio.VideoStudio;
         const workflows = yield* Workflows.Workflows;
         const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
         // The service's messages are built from its own attributes, so they are safe to send.
@@ -4084,6 +4087,20 @@ const layerWsRpc = (
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.setEnabled(input)),
             ),
+          [WS_METHODS.videoSubscribe]: ({ cwd }) => videoStudio.subscribe(cwd),
+          [WS_METHODS.videoReadVersion]: ({ cwd, version }) =>
+            videoStudio.readVersion(cwd, version).pipe(Effect.flatMap(videoVersionView)),
+          [WS_METHODS.videoSetup]: ({ cwd }) => videoStudio.setup(cwd),
+          [WS_METHODS.videoImport]: (input) =>
+            videoStudio.setup(input.cwd).pipe(Effect.andThen(issueVideoImportUrl(input))),
+          [WS_METHODS.videoAddMark]: ({ cwd, mark }) =>
+            videoStudio
+              .addMark(cwd, mark)
+              .pipe(Effect.flatMap((added) => videoMarkResult(cwd, added))),
+          [WS_METHODS.videoExport]: ({ cwd, version }) =>
+            videoStudio.exportVersion(cwd, version).pipe(Effect.asVoid),
+          [WS_METHODS.videoCancelExport]: ({ cwd, version }) =>
+            videoStudio.cancelExport(cwd, version),
           [WS_METHODS.homeWidgetsSubscribe]: (_input) => homeWidgets.subscribeList(),
           [WS_METHODS.homeWidgetsApplyEdits]: (input) =>
             Effect.annotateCurrentSpan({ "home_widget.id": input.id }).pipe(

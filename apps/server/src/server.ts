@@ -150,6 +150,12 @@ import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
+import * as Ffmpeg from "./video/Ffmpeg.ts";
+import { layerVideoRoutes } from "./video/videoHttp.ts";
+import * as VideoMedia from "./video/VideoMedia.ts";
+import * as VideoRenderer from "./video/VideoRenderer.ts";
+import * as VideoStudio from "./video/VideoStudio.ts";
+import * as VideoTranscriber from "./video/VideoTranscriber.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
@@ -803,6 +809,14 @@ const layerServerRestart = Layer.effect(
   }),
 );
 
+const layerVideo = VideoStudio.layer.pipe(
+  Layer.provideMerge(VideoRenderer.layer),
+  Layer.provide(VideoMedia.layer),
+  Layer.provide(VideoTranscriber.layer.pipe(Layer.provide(SpeechModelStore.layer))),
+  Layer.provide(Ffmpeg.layer),
+  Layer.provide(ProcessRunner.layer),
+);
+
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer,
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
@@ -907,7 +921,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(SecretCheck.layer),
   Layer.provideMerge(SecretResolver.layer),
   // Above the settings it writes when a theme is applied.
-  Layer.provideMerge(Layer.merge(EnvironmentTheme.layer, HomeWidgets.layer)),
+  Layer.provideMerge(Layer.mergeAll(EnvironmentTheme.layer, HomeWidgets.layer, layerVideo)),
   Layer.provideMerge(layerServerSettings),
   Layer.provideMerge(layerSourceControlProviderRegistry),
   Layer.provideMerge(layerGit),
@@ -1055,6 +1069,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerDesktopReadinessProofRoute,
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
+    layerVideoRoutes,
     GuestHttp.layer,
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,

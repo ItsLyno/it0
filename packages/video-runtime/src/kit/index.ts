@@ -14,15 +14,5 @@ export {
 export { Cut } from "./Cut.tsx";
 export type { MediaFile } from "./media.ts";
 export type { KitStyle } from "./style.ts";
-export {
-  BrollFrames,
-  enterExit,
-  FrameBorder,
-  HookHeader,
-  Slots,
-  StatCard,
-  type BrollFrameProps,
-  type SlotTiming,
-  type StatCardProps,
-  type TitleProps,
-} from "./graphics.tsx";
+export { BrollFrames, enterExit, FrameBorder, HookHeader, Slots, StatCard } from "./graphics.tsx";
+export type { BrollFrameProps, SlotTiming, StatCardProps, TitleProps } from "./props.ts";

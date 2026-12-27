@@ -1172,6 +1172,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "video": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Worked on the video in ${{ count }} step`,
+                other: part`Worked on the video in ${{ count }} steps`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried ${{ count }} video step`,
+                other: part`Tried ${{ count }} video steps`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "send-to-user": {
       const count = selected.length;
       label = done

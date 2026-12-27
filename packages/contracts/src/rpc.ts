@@ -508,6 +508,17 @@ import {
   HomeWidgetListResult,
 } from "./homeWidget.ts";
 import {
+  VideoError,
+  VideoImportInput,
+  VideoImportResult,
+  VideoMarkInput,
+  VideoMarkResult,
+  VideoProject,
+  VideoProjectInput,
+  VideoVersionInput,
+  VideoVersionView,
+} from "./video.ts";
+import {
   SecretRequestAnswerInput,
   SecretRequestError,
   SecretStorePastedInput,
@@ -724,6 +735,13 @@ export const WS_METHODS = {
   workflowsDeleteDefinition: "workflows.deleteDefinition",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
+  videoSubscribe: "video.subscribe",
+  videoReadVersion: "video.readVersion",
+  videoSetup: "video.setup",
+  videoImport: "video.import",
+  videoAddMark: "video.addMark",
+  videoExport: "video.export",
+  videoCancelExport: "video.cancelExport",
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
   homeWidgetsApplyEdits: "homeWidgets.applyEdits",
@@ -2727,6 +2745,48 @@ const WsScheduledTasksRotateWebhookTokenRpc = Rpc.make(
   },
 );
 
+const VideoRequestError = Schema.Union([VideoError, EnvironmentAuthorizationError]);
+
+const WsVideoSubscribeRpc = Rpc.make(WS_METHODS.videoSubscribe, {
+  payload: VideoProjectInput,
+  success: VideoProject,
+  error: VideoRequestError,
+  stream: true,
+});
+
+const WsVideoReadVersionRpc = Rpc.make(WS_METHODS.videoReadVersion, {
+  payload: VideoVersionInput,
+  success: VideoVersionView,
+  error: VideoRequestError,
+});
+
+const WsVideoSetupRpc = Rpc.make(WS_METHODS.videoSetup, {
+  payload: VideoProjectInput,
+  error: VideoRequestError,
+});
+
+const WsVideoImportRpc = Rpc.make(WS_METHODS.videoImport, {
+  payload: VideoImportInput,
+  success: VideoImportResult,
+  error: VideoRequestError,
+});
+
+const WsVideoAddMarkRpc = Rpc.make(WS_METHODS.videoAddMark, {
+  payload: VideoMarkInput,
+  success: VideoMarkResult,
+  error: VideoRequestError,
+});
+
+const WsVideoExportRpc = Rpc.make(WS_METHODS.videoExport, {
+  payload: VideoVersionInput,
+  error: VideoRequestError,
+});
+
+const WsVideoCancelExportRpc = Rpc.make(WS_METHODS.videoCancelExport, {
+  payload: VideoVersionInput,
+  error: VideoRequestError,
+});
+
 const WsHomeWidgetsSubscribeRpc = Rpc.make(WS_METHODS.homeWidgetsSubscribe, {
   payload: HomeWidgetListInput,
   success: HomeWidgetListResult,
@@ -2916,6 +2976,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
   WsScheduledTasksSubscribeRpc,
+  WsVideoSubscribeRpc,
+  WsVideoReadVersionRpc,
+  WsVideoSetupRpc,
+  WsVideoImportRpc,
+  WsVideoAddMarkRpc,
+  WsVideoExportRpc,
+  WsVideoCancelExportRpc,
   WsHomeWidgetsSubscribeRpc,
   WsHomeWidgetsDeleteRpc,
   WsHomeWidgetsApplyEditsRpc,

@@ -1358,6 +1358,9 @@ importers:
       '@t3tools/tailscale':
         specifier: workspace:*
         version: link:../../packages/tailscale
+      '@t3tools/video-runtime':
+        specifier: workspace:*
+        version: link:../../packages/video-runtime
       '@t3tools/web':
         specifier: workspace:*
         version: link:../web

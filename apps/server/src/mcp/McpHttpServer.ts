@@ -129,6 +129,11 @@ import {
   DeviceStandardToolkit,
 } from "./toolkits/device/tools.ts";
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
+import { VideoToolkit } from "./toolkits/video/tools.ts";
+import * as VideoHandlers from "./toolkits/video/handlers.ts";
+import { threadFolder } from "../video/threadFolder.ts";
+import * as VideoStudio from "../video/VideoStudio.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
@@ -440,6 +445,25 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       Effect.map(Option.getOrUndefined),
     );
   });
+  const videoStudio = yield* Effect.serviceOption(VideoStudio.VideoStudio);
+  const projects = yield* Effect.serviceOption(ProjectStore.ProjectStoreV2);
+  const videoProjectOfThread = yield* Cache.make({
+    capacity: 1_000,
+    timeToLive: Duration.seconds(10),
+    lookup: Effect.fnUntraced(function* (threadId: ThreadId) {
+      if (Option.isNone(videoStudio) || Option.isNone(projections) || Option.isNone(projects)) {
+        return false;
+      }
+      const thread = yield* projections.value
+        .getThreadShell(threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (thread === null) return false;
+      const folder = yield* threadFolder(thread).pipe(
+        Effect.provideService(ProjectStore.ProjectStoreV2, projects.value),
+      );
+      return folder !== undefined && (yield* videoStudio.value.isVideoProject(folder));
+    }),
+  });
   const authenticateRequest = Effect.fn("McpHttpServer.authenticateRequest")(function* (
     request: HttpServerRequest.HttpServerRequest,
   ) {
@@ -480,6 +504,9 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     const forge =
       limited.thread === undefined ? undefined : yield* lookupForge(limited.thread.threadId);
+    const videoProject =
+      limited.thread !== undefined &&
+      (yield* Cache.get(videoProjectOfThread, limited.thread.threadId));
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
@@ -492,6 +519,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       workflows,
       threadGroups,
       origin,
+      videoProject,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
     };
@@ -1769,6 +1797,9 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
     registrations,
   }).pipe(Layer.provide(layerMcpAuthMiddleware));
 
+/** Outside layerTools: only threads in a video project list these. */
+const layerVideoToolkit = servedToolkitRegistration(VideoToolkit, VideoHandlers.layer);
+
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
 export const layerTools = Layer.mergeAll(
   layerPreviewToolkit,
@@ -2087,7 +2118,7 @@ export const layerMilestoneEvents = Layer.effectDiscard(
 );
 
 export const layer = layerMcpTransport(
-  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
+  Layer.mergeAll(layerTools, layerVideoToolkit, layerToolSearch, layerMilestoneEvents).pipe(
     Layer.provide(ToolFailures.layer),
   ),
 );

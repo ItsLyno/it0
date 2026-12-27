@@ -1,13 +1,11 @@
-import type { PlacedCutaway } from "@t3tools/contracts/video";
 import type { ComponentType } from "react";
 import { AbsoluteFill, useVideoConfig } from "remotion";
 import { easeOutCubic, guard, progress } from "./captionPages.ts";
 import { useTimeline, useTimeMs, useUnit } from "./context.ts";
+import type { BrollFrameProps, SlotTiming, StatCardProps, TitleProps } from "./props.ts";
 import type { KitStyle } from "./style.ts";
 
 const BROLL_BORDER = 10;
-
-export type SlotTiming = { timeMs: number; durationMs: number };
 
 export function enterExit({ timeMs, durationMs }: SlotTiming, enterMs: number, exitMs: number) {
   const enter = easeOutCubic(progress(timeMs, 0, enterMs));
@@ -121,10 +119,6 @@ export function StatCard({
     </div>
   );
 }
-
-export type TitleProps = { text: string } & SlotTiming;
-export type StatCardProps = { value: string; label: string } & SlotTiming;
-export type BrollFrameProps = { cutaway: PlacedCutaway };
 
 export function Slots({
   title: Title,

@@ -2,7 +2,8 @@ import { expect, test } from "vite-plus/test";
 import * as React from "react";
 import * as jsxRuntime from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
-import { checkDesign, compileLook, loadDesign, loadLook } from "./loader.ts";
+import { checkDesign, compileLook } from "./loader.ts";
+import { loadDesign, loadLook } from "./loadModule.ts";
 
 const modules = {
   react: React,
