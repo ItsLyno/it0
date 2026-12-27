@@ -55,6 +55,10 @@
       // The `t3` npm package's files: copied into the package, never imported.
       "ignore": ["npm-launcher/**"],
     },
+    "packages/video-runtime": {
+      // The server spawns these scripts by path; they bundle the page and render entries.
+      "entry": ["scripts/*.mjs!", "src/entry.tsx!", "src/preview/main.tsx!"],
+    },
     "apps/server": {
       // Vite+ pack entries and the launcher used by installed background services.
       "entry": [

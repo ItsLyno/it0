@@ -13004,7 +13004,7 @@
   "a2ad117a8ccca442": "Znaczniki",
   "4f113bb0bc732b3d": "Wyczyść",
   "a7b820c71d9be4f9": "Wskaż, co zmienić",
-  "73064c8fea1b2747": "Kliknij element lub zaznacz ramką obszar na wideo albo przytrzymaj ⌘ i przeciągnij po taśmie klatek. Znaczniki trafią do następnej wiadomości.",
+  "41a6e2af1e8c37c8": ["Kliknij element lub zaznacz ramką obszar na wideo albo przytrzymaj ", { "i": 1, "v": "v" }, " i przeciągnij po taśmie klatek. Znaczniki trafią do następnej wiadomości."],
   "989781d05aa55e7b": ["Dodaj pliki do ", ["_gt_1"]],
   "910da2a965f19d7c": ["Nie udało się zaimportować ", ["_gt_1"]],
   "60fb411f62a95d9d": "Media",

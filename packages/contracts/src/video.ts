@@ -5,7 +5,7 @@ import { IsoDateTime, NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from 
 export const VIDEO_FPS = 30;
 export const VIDEO_WIDTH = 1080;
 export const VIDEO_HEIGHT = 1920;
-export const VIDEO_MIN_SLOT_MS = 2_000;
+const VIDEO_MIN_SLOT_MS = 2_000;
 export const VIDEO_MEDIA_FOLDERS = ["main", "b-roll", "copy-this", "extras"] as const;
 
 export const VideoMediaFolder = Schema.Literals(VIDEO_MEDIA_FOLDERS);

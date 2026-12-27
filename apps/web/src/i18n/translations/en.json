@@ -11722,7 +11722,7 @@
   "a2ad117a8ccca442": "Marks",
   "4f113bb0bc732b3d": "Clear",
   "a7b820c71d9be4f9": "Point at what to change",
-  "73064c8fea1b2747": "Click a thing or drag a box on the video, or hold ⌘ and drag across the filmstrip. Marks go with your next message.",
+  "41a6e2af1e8c37c8": ["Click a thing or drag a box on the video, or hold", " ", { "i": 1, "v": "v" }, " and drag across the filmstrip. Marks go with your next message."],
   "989781d05aa55e7b": ["Add files to ", ["_gt_1"]],
   "910da2a965f19d7c": ["Could not import ", ["_gt_1"]],
   "60fb411f62a95d9d": "Media",

@@ -12252,7 +12252,7 @@
   "a2ad117a8ccca442": "Marcas",
   "4f113bb0bc732b3d": "Borrar",
   "a7b820c71d9be4f9": "Señala qué cambiar",
-  "73064c8fea1b2747": "Haz clic en algo o arrastra un recuadro en el vídeo, o mantén ⌘ y arrastra por la tira de fotogramas. Las marcas van con tu próximo mensaje.",
+  "41a6e2af1e8c37c8": ["Haz clic en algo o arrastra un recuadro en el vídeo, o mantén ", { "i": 1, "v": "v" }, " y arrastra por la tira de fotogramas. Las marcas van con tu próximo mensaje."],
   "989781d05aa55e7b": ["Añadir archivos a ", ["_gt_1"]],
   "910da2a965f19d7c": ["No se pudo importar ", ["_gt_1"]],
   "60fb411f62a95d9d": "Medios",

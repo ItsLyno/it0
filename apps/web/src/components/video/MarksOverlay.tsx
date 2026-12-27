@@ -40,7 +40,7 @@ export function MarksOverlay(props: {
   readonly fps: number;
   readonly tool: VideoTool;
   readonly canMark: boolean;
-  readonly marks: ReadonlyArray<AttachedVideoMark>;
+  readonly marks: ReadonlyArray<AttachedVideoMark & { readonly number: number }>;
   readonly draft: DraftMark | null;
   readonly onDraft: (draft: DraftMark | null) => void;
 }) {
@@ -76,8 +76,8 @@ export function MarksOverlay(props: {
       onPointerUp={finish}
       onPointerCancel={() => setDrag(null)}
     >
-      {props.marks.map((mark, index) => (
-        <PlacedMark key={mark.id} mark={mark} number={index + 1} player={player} fps={fps} />
+      {props.marks.map((mark) => (
+        <PlacedMark key={mark.id} mark={mark} number={mark.number} player={player} fps={fps} />
       ))}
       {drawing ? <MarkShapeView shape={drawing} /> : null}
       {props.draft && !drawing ? <MarkShapeView shape={props.draft.shape} /> : null}

@@ -12214,7 +12214,7 @@
   "a2ad117a8ccca442": "Marcações",
   "4f113bb0bc732b3d": "Limpar",
   "a7b820c71d9be4f9": "Aponte o que mudar",
-  "73064c8fea1b2747": "Clique em algo ou arraste uma caixa no vídeo, ou segure ⌘ e arraste pela tira de quadros. As marcações vão com sua próxima mensagem.",
+  "41a6e2af1e8c37c8": ["Clique em algo ou arraste uma caixa no vídeo, ou segure ", { "i": 1, "v": "v" }, " e arraste pela tira de quadros. As marcações vão com sua próxima mensagem."],
   "989781d05aa55e7b": ["Adicionar arquivos a ", ["_gt_1"]],
   "910da2a965f19d7c": ["Não foi possível importar ", ["_gt_1"]],
   "60fb411f62a95d9d": "Mídia",

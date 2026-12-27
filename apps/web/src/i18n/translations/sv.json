@@ -11996,7 +11996,7 @@
   "a2ad117a8ccca442": "Markeringar",
   "4f113bb0bc732b3d": "Rensa",
   "a7b820c71d9be4f9": "Peka på det som ska ändras",
-  "73064c8fea1b2747": "Klicka på något eller dra en ruta i videon, eller håll ned ⌘ och dra över filmremsan. Markeringarna följer med ditt nästa meddelande.",
+  "41a6e2af1e8c37c8": ["Klicka på något eller dra en ruta i videon, eller håll ned ", { "i": 1, "v": "v" }, " och dra över filmremsan. Markeringarna följer med ditt nästa meddelande."],
   "989781d05aa55e7b": ["Lägg till filer i ", ["_gt_1"]],
   "910da2a965f19d7c": ["Det gick inte att importera ", ["_gt_1"]],
   "60fb411f62a95d9d": "Media",

@@ -183,7 +183,7 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(Ffmpeg, make);
 
-export function parsePauses(report: string): Array<VideoPause> {
+function parsePauses(report: string): Array<VideoPause> {
   const found: Array<VideoPause> = [];
   let startMs: number | undefined;
   for (const [, edge, seconds] of report.matchAll(/silence_(start|end): (-?[\d.]+)/g)) {

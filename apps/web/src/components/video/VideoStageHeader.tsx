@@ -6,11 +6,12 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { VideoProject } from "@t3tools/contracts/video";
-import { ScanIcon, XIcon } from "lucide-react";
+import { DownloadIcon, ScanIcon, XIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
 
 import { useAtomCommand } from "~/state/use-atom-command";
 import { videoEnvironment } from "~/state/video";
+import { useFileDownload } from "../files/useFileDownload";
 import { Button } from "../ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -107,6 +108,7 @@ function ExportControl(props: {
   const exportVersion = useAtomCommand(videoEnvironment.exportVersion, { reportFailure: false });
   const cancelExport = useAtomCommand(videoEnvironment.cancelExport);
   const canExport = useAtomValue(videoEnvironment.exportVersion.permissionAtom(environmentId));
+  const download = useFileDownload(environmentId);
   const state = props.project.exports.find((entry) => entry.version === version);
 
   const onExport = async () => {
@@ -155,9 +157,15 @@ function ExportControl(props: {
   return (
     <div className="flex items-center gap-2">
       {state?.status === "done" ? (
-        <span className="text-muted-foreground text-xs" dir="ltr">
-          exports/v{version}.mp4
-        </span>
+        <Button
+          size="compact"
+          variant="ghost-muted"
+          disabled={download === null}
+          onClick={() => void download?.(cwd, `exports/v${version}.mp4`)}
+        >
+          <DownloadIcon />
+          <T>Download</T>
+        </Button>
       ) : null}
       <Button size="compact" disabled={!canExport} onClick={() => void onExport()}>
         {state?.status === "done" ? (

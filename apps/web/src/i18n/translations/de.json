@@ -12506,7 +12506,7 @@
   "a2ad117a8ccca442": "Markierungen",
   "4f113bb0bc732b3d": "Leeren",
   "a7b820c71d9be4f9": "Zeig, was sich ändern soll",
-  "73064c8fea1b2747": "Klicke im Video auf etwas oder ziehe einen Rahmen, oder halte ⌘ und ziehe über den Filmstreifen. Markierungen gehen mit deiner nächsten Nachricht mit.",
+  "41a6e2af1e8c37c8": ["Klicke im Video auf etwas oder ziehe einen Rahmen, oder halte ", { "i": 1, "v": "v" }, " und ziehe über den Filmstreifen. Markierungen gehen mit deiner nächsten Nachricht mit."],
   "989781d05aa55e7b": ["Dateien zu ", ["_gt_1"], " hinzufügen"],
   "910da2a965f19d7c": [["_gt_1"], " konnte nicht importiert werden"],
   "60fb411f62a95d9d": "Medien",

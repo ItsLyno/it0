@@ -12315,7 +12315,7 @@
   "a2ad117a8ccca442": "Repères",
   "4f113bb0bc732b3d": "Effacer",
   "a7b820c71d9be4f9": "Montrez ce qu’il faut changer",
-  "73064c8fea1b2747": "Cliquez sur un élément ou tracez un cadre sur la vidéo, ou maintenez ⌘ et faites glisser sur la pellicule. Les repères partent avec votre prochain message.",
+  "41a6e2af1e8c37c8": ["Cliquez sur un élément ou tracez un cadre sur la vidéo, ou maintenez ", { "i": 1, "v": "v" }, " et faites glisser sur la pellicule. Les repères partent avec votre prochain message."],
   "989781d05aa55e7b": ["Ajouter des fichiers à ", ["_gt_1"]],
   "910da2a965f19d7c": ["Impossible d’importer ", ["_gt_1"]],
   "60fb411f62a95d9d": "Médias",

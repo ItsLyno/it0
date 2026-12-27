@@ -1,14 +1,25 @@
 import type { AttachedVideoMark } from "@t3tools/client-runtime/video-marks";
 import { formatVideoTime } from "@t3tools/client-runtime/video-stage";
 import { XIcon } from "lucide-react";
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 
+import { isMacPlatform } from "~/lib/utils";
 import { Button } from "../ui/button";
 
 export type RailMark = AttachedVideoMark & {
   readonly note: string;
   readonly snapshotUrl: string | null;
 };
+
+function zoomOnMark(shape: AttachedVideoMark["shape"]) {
+  if (shape.kind === "range") return undefined;
+  const { x, y, w, h } = shape.kind === "box" ? shape : { ...shape, w: 0, h: 0 };
+  const scale = Math.min(3, Math.max(1, 0.8 / Math.max(w, h, 0.01)));
+  return {
+    transform: `scale(${scale})`,
+    transformOrigin: `${(x + w / 2) * 100}% ${(y + h / 2) * 100}%`,
+  };
+}
 
 export function MarksRail(props: {
   readonly marks: ReadonlyArray<RailMark>;
@@ -40,8 +51,9 @@ export function MarksRail(props: {
             <T>Point at what to change</T>
           </p>
           <T>
-            Click a thing or drag a box on the video, or hold ⌘ and drag across the filmstrip. Marks
-            go with your next message.
+            Click a thing or drag a box on the video, or hold{" "}
+            <Var>{isMacPlatform(navigator.platform) ? "⌘" : "Ctrl"}</Var> and drag across the
+            filmstrip. Marks go with your next message.
           </T>
         </div>
       ) : (
@@ -55,7 +67,12 @@ export function MarksRail(props: {
               >
                 <span className="relative h-12 w-7 shrink-0 overflow-hidden rounded bg-muted">
                   {mark.snapshotUrl ? (
-                    <img src={mark.snapshotUrl} alt="" className="size-full object-cover" />
+                    <img
+                      src={mark.snapshotUrl}
+                      alt=""
+                      className="size-full object-cover"
+                      style={zoomOnMark(mark.shape)}
+                    />
                   ) : null}
                 </span>
                 <span className="flex min-w-0 flex-col gap-0.5">
@@ -63,7 +80,7 @@ export function MarksRail(props: {
                     <span className="flex size-4 items-center justify-center rounded-full bg-info font-medium text-3xs text-white">
                       {index + 1}
                     </span>
-                    {kindLabel(mark)} · {formatVideoTime(mark.timeMs)}
+                    {kindLabel(mark)} · v{mark.version} · {formatVideoTime(mark.timeMs)}
                   </span>
                   <span className="truncate text-sm" dir="auto">
                     {mark.note}

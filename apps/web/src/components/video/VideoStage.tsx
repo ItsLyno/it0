@@ -74,7 +74,9 @@ export function VideoStage(props: {
   const addMark = useAtomCommand(videoEnvironment.addMark, { reportFailure: false });
   const canMark = useAtomValue(videoEnvironment.addMark.permissionAtom(environmentId)) && !saving;
   const marks = useAttachedMarks(composerDraftTarget);
-  const versionMarks = marks.filter((mark) => mark.version === version);
+  const versionMarks = marks
+    .map((mark, index) => ({ ...mark, number: index + 1 }))
+    .filter((mark) => mark.version === version);
 
   const saveMark = async (note: string) => {
     if (draft === null) return;
