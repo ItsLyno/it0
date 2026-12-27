@@ -61,6 +61,15 @@ export class VideoRenderer extends Context.Service<
   }
 >()("t3/video/VideoRenderer") {}
 
+/** The package's own folder, not its node_modules link: the guide lives beside `packages`. */
+export const runtimeDirectory = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const packageFile = NodeModule.findPackageJSON("@t3tools/video-runtime", import.meta.url);
+  if (packageFile === undefined) return undefined;
+  return path.dirname(yield* fileSystem.realPath(packageFile));
+}).pipe(Effect.orElseSucceed(() => undefined));
+
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -70,7 +79,7 @@ const make = Effect.gen(function* () {
   const videoMedia = yield* VideoMedia.VideoMedia;
   const oneBuild = yield* Semaphore.make(1);
   const oneRender = yield* Semaphore.make(1);
-  const packageFile = NodeModule.findPackageJSON("@t3tools/video-runtime", import.meta.url);
+  const directory = yield* runtimeDirectory;
 
   const runScript = Effect.fn("VideoRenderer.runScript")(function* (
     script: string,
@@ -114,13 +123,12 @@ const make = Effect.gen(function* () {
   });
 
   const runtime = Effect.gen(function* () {
-    if (packageFile === undefined) {
+    if (directory === undefined) {
       return yield* new VideoError({
         code: "tool_missing",
         message: "Video rendering needs a T3 Code source checkout; this build has no renderer.",
       });
     }
-    const directory = path.dirname(packageFile);
     yield* oneBuild.withPermits(1)(runScript(path.join(directory, "scripts", "build.mjs"), []));
     return directory;
   }).pipe(Effect.withSpan("VideoRenderer.runtime"));

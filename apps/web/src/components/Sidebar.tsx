@@ -260,6 +260,7 @@ import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcu
 import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
+import { SidebarMediaFolders } from "./video/SidebarMediaFolders";
 import {
   joinableGroups,
   openThreadGroupDialog,
@@ -4510,6 +4511,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
+      <SidebarMediaFolders threadRef={routeThreadRef} />
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>
   );

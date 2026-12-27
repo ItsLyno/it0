@@ -1475,6 +1475,9 @@ importers:
       '@t3tools/terminal-ghostty':
         specifier: workspace:*
         version: link:../../packages/terminal-ghostty
+      '@t3tools/video-runtime':
+        specifier: workspace:*
+        version: link:../../packages/video-runtime
       '@tanstack/react-pacer':
         specifier: ^0.19.4
         version: 0.19.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0)

@@ -1,0 +1,51 @@
+import type { VideoMark } from "@t3tools/contracts/video";
+import { expect, it } from "vite-plus/test";
+
+import { parseVideoMarkUrl, videoMarkUrl } from "./videoMarks.ts";
+import { filmstripTiles } from "./videoStage.ts";
+
+const base = { id: "m1", version: 2, timeMs: 3_200, note: "", spokenWord: "потом" };
+const marks: ReadonlyArray<VideoMark> = [
+  { ...base, kind: "point", x: 0.25, y: 0.5 },
+  { ...base, kind: "box", box: { x: 0.1, y: 0.6, w: 0.8, h: 0.15 } },
+  { ...base, kind: "range", endTimeMs: 5_000 },
+];
+
+it.each(marks)("a $kind mark keeps its place through a composer annotation", (mark) => {
+  const parsed = parseVideoMarkUrl(videoMarkUrl(mark, ".studio/marks/m1.png"));
+
+  expect(parsed).toMatchObject({ id: "m1", version: 2, timeMs: 3_200 });
+  expect(parsed?.shape).toEqual(
+    mark.kind === "box"
+      ? { kind: "box", ...mark.box }
+      : mark.kind === "point"
+        ? { kind: "point", x: 0.25, y: 0.5 }
+        : { kind: "range", endTimeMs: 5_000 },
+  );
+});
+
+it("other annotations are not video marks", () => {
+  expect(parseVideoMarkUrl("https://example.com/?kind=point&markId=m1")).toBeNull();
+  expect(parseVideoMarkUrl("t3-video-mark://v1?kind=box&markId=m1&timeMs=0&x=0")).toBeNull();
+});
+
+it("the filmstrip follows the cut, not the source", () => {
+  const segment = { mediaKey: "media/main/a.mp4", cropCenterXPermille: 500 };
+  const zoom = { fromPermille: 1_000, toPermille: 1_000 };
+  const tiles = filmstripTiles(
+    {
+      durationMs: 2_000,
+      segments: [
+        { ...segment, zoom, id: "a", sourceStartMs: 10_000, sourceEndMs: 11_000, atMs: 0 },
+        { ...segment, zoom, id: "b", sourceStartMs: 0, sourceEndMs: 1_000, atMs: 1_000 },
+      ],
+    },
+    { "media/main/a.mp4": { intervalMs: 500, frames: 30, columns: 20, rows: 2 } },
+    2,
+  );
+
+  expect(tiles).toEqual([
+    { mediaKey: "media/main/a.mp4", column: 1, row: 1 },
+    { mediaKey: "media/main/a.mp4", column: 1, row: 0 },
+  ]);
+});

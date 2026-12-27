@@ -42,6 +42,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   Bot,
   CircleDotIcon,
+  Clapperboard,
   Smartphone,
   ChevronDown,
   ChevronLeft,
@@ -179,6 +180,8 @@ export interface RightPanelTabsProps {
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
+  /** Absent where the panel belongs to no thread. */
+  onAddVideo?: (() => void) | undefined;
   /** Absent where subagents are not offered (e.g. non-thread pages). */
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
@@ -223,6 +226,7 @@ const SURFACE_DISABLED_REASONS = {
   device: msg("Devices are only available from a thread."),
   subagents: msg("This thread has no subagents yet."),
   sideChat: msg("Side chats start after the first message."),
+  video: msg("Video is only available when a project is open."),
 } as const;
 
 // Closed keepMounted popups must stop blocking shortcuts once their exit transition ends.
@@ -251,6 +255,7 @@ const SURFACE_UNAVAILABLE_HINTS = {
   device: msg("Available from a thread."),
   subagents: msg("No subagents in this thread yet."),
   sideChat: msg("Available after the first message."),
+  video: msg("Available when a project is open."),
 } as const;
 
 type TabContextMenuAction =
@@ -374,6 +379,7 @@ function RightPanelEmptyState(props: {
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
+  onAddVideo?: (() => void) | undefined;
   /** Absent where subagents are not offered. */
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
@@ -453,6 +459,19 @@ function RightPanelEmptyState(props: {
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
       onClick: props.onAddDevice,
     },
+    ...(props.onAddVideo
+      ? [
+          {
+            label: msg("Video"),
+            description: msg("Watch, mark up and export the project's video."),
+            icon: Clapperboard,
+            shortcut: "V",
+            available: props.filesAvailable,
+            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.video),
+            onClick: props.onAddVideo,
+          },
+        ]
+      : []),
     ...(props.onAddSubagents
       ? [
           {
@@ -678,6 +697,8 @@ function surfaceTitle(
       return `#${surface.number}`;
     case "pull-requests":
       return resolve(msg("Linked items"));
+    case "video":
+      return resolve(msg("Video"));
     case "subagents":
       return resolve(msg("Subagents"));
     case "issue":
@@ -761,6 +782,8 @@ function SurfaceIcon({
       return <FileDiff className="size-3 shrink-0" />;
     case "files":
       return <Files className="size-3 shrink-0" />;
+    case "video":
+      return <Clapperboard className="size-3 shrink-0" />;
     case "file":
       return (
         <PierreEntryIcon
@@ -1426,6 +1449,18 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
       onClick: props.onAddDevice,
     },
+    ...(props.onAddVideo
+      ? [
+          {
+            label: msg("Video"),
+            icon: Clapperboard,
+            shortcut: "V",
+            available: props.filesAvailable,
+            disabledReason: messages(SURFACE_DISABLED_REASONS.video),
+            onClick: props.onAddVideo,
+          },
+        ]
+      : []),
     ...(props.onAddSubagents
       ? [
           {
@@ -1996,6 +2031,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
+            onAddVideo={props.onAddVideo}
             onAddSubagents={props.onAddSubagents}
             onAddSideChat={props.onAddSideChat}
             browserAvailable={props.browserAvailable}

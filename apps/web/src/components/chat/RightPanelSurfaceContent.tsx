@@ -48,6 +48,9 @@ const DiffPanel = lazyPanel(() => import("../DiffPanel"));
 const DevicePanel = lazyPanel(async () => ({
   default: (await import("../device/DevicePanel")).DevicePanel,
 }));
+const VideoStagePanel = lazyPanel(async () => ({
+  default: (await import("../video/VideoStagePanel")).VideoStagePanel,
+}));
 const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 
@@ -454,6 +457,17 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
           />
         </Suspense>
       );
+    case "video":
+      return props.files.workspaceRoot ? (
+        <Suspense fallback={null}>
+          <VideoStagePanel
+            key={`${scopedThreadKey(threadRef)}:${props.files.workspaceRoot}`}
+            threadRef={threadRef}
+            cwd={props.files.workspaceRoot}
+            composerDraftTarget={props.composerDraftTarget}
+          />
+        </Suspense>
+      ) : null;
     case "files":
     case "file":
       return null;

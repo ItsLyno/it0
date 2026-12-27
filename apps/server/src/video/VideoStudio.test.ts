@@ -2,12 +2,10 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import type { VideoMark, VideoProbe, VideoTimelineSpec } from "@t3tools/contracts/video";
-import * as NodeModule from "node:module";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 
 import * as VideoMedia from "./VideoMedia.ts";
 import * as VideoRenderer from "./VideoRenderer.ts";
@@ -47,10 +45,9 @@ const layerMedia = Layer.succeed(VideoMedia.VideoMedia, {
 const layerRenderer = Layer.effect(
   VideoRenderer.VideoRenderer,
   Effect.gen(function* () {
-    const path = yield* Path.Path;
-    const manifest = NodeModule.findPackageJSON("@t3tools/video-runtime", import.meta.url) ?? "";
+    const directory = (yield* VideoRenderer.runtimeDirectory) ?? "";
     return VideoRenderer.VideoRenderer.of({
-      runtime: Effect.succeed(path.dirname(manifest)),
+      runtime: Effect.succeed(directory),
       renderStills: () => Effect.void,
       renderVideo: () => Effect.void,
     });
@@ -106,6 +103,16 @@ it.layer(layerStudio)("VideoStudio", (it) => {
       });
       expect((yield* studio.project(root)).versions.map(({ version }) => version)).toEqual([1, 2]);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("the guide gives an agent the workflow and both code references", () =>
+    Effect.gen(function* () {
+      const guide = yield* (yield* VideoStudio.VideoStudio).guide;
+
+      expect(guide).toContain("video_render_qc");
+      expect(guide).toContain("A look is one TSX file");
+      expect(guide).toContain("A design system is one TSX module");
+    }),
   );
 
   it.effect("a draft with a mistake is refused with its reason and saves nothing", () =>

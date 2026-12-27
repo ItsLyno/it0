@@ -1,0 +1,49 @@
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type * as Atom from "effect/reactivity/Atom";
+
+import type { EnvironmentRegistry } from "../connection/registry.ts";
+import {
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
+} from "./runtime.ts";
+
+// Under the hour a signed media URL lives.
+const SIGNED_MEDIA_STALE_MS = 45 * 60_000;
+
+export function createVideoEnvironmentAtoms<R, E>(
+  runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+) {
+  return {
+    project: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:video:project",
+      tag: WS_METHODS.videoSubscribe,
+    }),
+    version: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:video:version",
+      tag: WS_METHODS.videoReadVersion,
+      staleTimeMs: SIGNED_MEDIA_STALE_MS,
+      refreshIntervalMs: SIGNED_MEDIA_STALE_MS,
+    }),
+    setup: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:video:setup",
+      tag: WS_METHODS.videoSetup,
+    }),
+    importMedia: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:video:import",
+      tag: WS_METHODS.videoImport,
+    }),
+    addMark: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:video:add-mark",
+      tag: WS_METHODS.videoAddMark,
+    }),
+    exportVersion: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:video:export",
+      tag: WS_METHODS.videoExport,
+    }),
+    cancelExport: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:video:cancel-export",
+      tag: WS_METHODS.videoCancelExport,
+    }),
+  };
+}

@@ -66,6 +66,7 @@ import {
   ThreadRightPanelSurfaceContent,
   ThreadWorkspaceMutationIdProvider,
 } from "./chat/ThreadWorkspaceReaders";
+import { VideoStyleCard } from "./video/VideoStyleCard";
 import {
   filterNonRolledBackSubagentShells,
   hasAnyThreadSubagents,
@@ -2909,6 +2910,7 @@ export default function ChatView(props: ChatViewProps) {
     addPullRequestSurfaceStable,
     addPullRequestsSurfaceStable,
     addSubagentsSurfaceStable,
+    addVideoSurfaceStable,
     closePreviewPanelStable,
     copyRightPanelFilePathStable,
     createBrowserSurface,
@@ -4015,6 +4017,18 @@ export default function ChatView(props: ChatViewProps) {
       </>
     );
 
+  const videoStyleCard =
+    isServerThread && !embedded && activeThreadRef !== null && activeWorkspaceRoot ? (
+      <VideoStyleCard
+        key={`${routeThreadKey}:${activeWorkspaceRoot}`}
+        threadRef={activeThreadRef}
+        cwd={activeWorkspaceRoot}
+        idle={activeRunningTurnId === null && !hasQueuedTurns}
+        canSend={canOperateThread}
+        onSend={sendAppMessageStable}
+      />
+    ) : null;
+
   const pendingSidebarFileDrops = useSidebarPendingFileDropStore((state) => state.pending);
   const consumePendingFileDrop = useSidebarPendingFileDropStore(
     (state) => state.consumePendingFileDrop,
@@ -4376,7 +4390,16 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
                   isPreparingWorktree={isPreparingWorktree}
-                  footer={timelineFooter}
+                  footer={
+                    videoStyleCard === null ? (
+                      timelineFooter
+                    ) : (
+                      <>
+                        {timelineFooter}
+                        {videoStyleCard}
+                      </>
+                    )
+                  }
                   footerStatus={
                     shownThreadSyncPhase === null ? null : (
                       <ThreadSyncStatus phase={shownThreadSyncPhase} loadError={threadLoadError} />
@@ -4996,6 +5019,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
+          onAddVideo={addVideoSurfaceStable}
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
           browserAvailable={canOperatePreview && browserAvailable}
