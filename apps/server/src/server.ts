@@ -152,6 +152,7 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as Ffmpeg from "./video/Ffmpeg.ts";
 import { layerVideoRoutes } from "./video/videoHttp.ts";
+import * as PersonCutout from "./video/PersonCutout.ts";
 import * as VideoAttachments from "./video/VideoAttachments.ts";
 import * as VideoMedia from "./video/VideoMedia.ts";
 import * as VideoRenderer from "./video/VideoRenderer.ts";
@@ -812,6 +813,7 @@ const layerServerRestart = Layer.effect(
 
 const layerVideo = VideoStudio.layer.pipe(
   Layer.provideMerge(VideoRenderer.layer),
+  Layer.provide(PersonCutout.layer),
   Layer.provide(VideoMedia.layer),
   Layer.provide(VideoTranscriber.layer.pipe(Layer.provide(SpeechModelStore.layer))),
   Layer.provide(Ffmpeg.layer),

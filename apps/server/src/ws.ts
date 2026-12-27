@@ -4095,9 +4095,10 @@ const layerWsRpc = (
           [WS_METHODS.videoSubscribe]: ({ cwd, videoId }) =>
             videoStudio.subscribe({ root: cwd, videoId }),
           [WS_METHODS.videoReadVersion]: ({ cwd, videoId, version }) =>
-            videoStudio
-              .readVersion({ root: cwd, videoId }, version)
-              .pipe(Effect.flatMap(videoVersionView)),
+            videoStudio.readVersion({ root: cwd, videoId }, version).pipe(
+              Effect.flatMap((stored) => videoVersionView(cwd, stored)),
+              Effect.provideService(VideoStudio.VideoStudio, videoStudio),
+            ),
           [WS_METHODS.videoReadMedia]: ({ cwd, mediaKey }) =>
             videoStudio.media(cwd, mediaKey).pipe(Effect.flatMap(videoPreviewMedia)),
           [WS_METHODS.videoPrepareMedia]: ({ cwd, mediaKey }) =>

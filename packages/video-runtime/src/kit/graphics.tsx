@@ -2,7 +2,14 @@ import type { ComponentType } from "react";
 import { AbsoluteFill, useVideoConfig } from "remotion";
 import { easeOutCubic, guard, progress } from "./captionPages.ts";
 import { useTimeline, useTimeMs, useUnit } from "./context.ts";
-import type { BrollFrameProps, SlotTiming, StatCardProps, TitleProps } from "./props.ts";
+import { sceneStep } from "./scene.ts";
+import type {
+  BrollFrameProps,
+  SceneProps,
+  SlotTiming,
+  StatCardProps,
+  TitleProps,
+} from "./props.ts";
 import type { KitStyle } from "./style.ts";
 
 const BROLL_BORDER = 10;
@@ -124,21 +131,39 @@ export function StatCard({
 export function Slots({
   title: Title,
   statCard: Stat,
+  scenes = {},
+  layer = "front",
 }: {
-  title: ComponentType<TitleProps>;
-  statCard: ComponentType<StatCardProps>;
+  title?: ComponentType<TitleProps>;
+  statCard?: ComponentType<StatCardProps>;
+  scenes?: Record<string, ComponentType<SceneProps>>;
+  layer?: "front" | "behind";
 }) {
   const timeMs = useTimeMs();
-  const on = useTimeline().slots.filter((slot) => timeMs >= slot.startMs && timeMs < slot.endMs);
+  const on = useTimeline().slots.filter(
+    ({ content, startMs, endMs }) =>
+      timeMs >= startMs &&
+      timeMs < endMs &&
+      layer === ((content.kind === "scene" && content.layer) || "front"),
+  );
   return (
     <AbsoluteFill>
       {on.map(({ id, content, startMs, endMs }) => {
         const timing = { timeMs: timeMs - startMs, durationMs: endMs - startMs };
         switch (content.kind) {
           case "title":
-            return <Title key={id} text={content.text} {...timing} />;
+            return Title && <Title key={id} text={content.text} {...timing} />;
           case "stat_card":
-            return <Stat key={id} value={content.value} label={content.label} {...timing} />;
+            return (
+              Stat && <Stat key={id} value={content.value} label={content.label} {...timing} />
+            );
+          case "scene": {
+            const Scene = scenes[content.name];
+            if (!Scene) {
+              throw new Error(`<Slots layer="${layer}"> has no scene named "${content.name}"`);
+            }
+            return <Scene key={id} step={sceneStep(content, timeMs)} {...timing} />;
+          }
         }
       })}
     </AbsoluteFill>

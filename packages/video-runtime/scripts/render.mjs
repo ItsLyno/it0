@@ -13,6 +13,7 @@ const serveUrl = NodePath.resolve(import.meta.dirname, "../dist/site");
 const report = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
 
 const STILL_SCALE = 0.5;
+const STILLS_AT_ONCE = 4;
 const files = [];
 const server = NodeHttp.createServer((request, response) => {
   const path = files[Number(request.url.split("/").pop())];
@@ -60,20 +61,24 @@ try {
   const inputProps = { ...shown, media: served(job.media ?? {}) };
   const composition = await selectComposition({ ...shared, id: "look", inputProps });
   if (job.stills) {
-    await Promise.all(
-      job.stills.map(({ frame, mark, media, out }) => {
-        const props = { ...shown, media: served(media), ...(mark ? { mark } : {}) };
-        return renderStill({
-          ...shared,
-          composition: { ...composition, props },
-          inputProps: props,
-          frame: Math.min(frame, composition.durationInFrames - 1),
-          output: out,
-          imageFormat: "png",
-          scale: STILL_SCALE,
-        });
-      }),
-    );
+    const waiting = [...job.stills];
+    const drawNext = async () => {
+      const still = waiting.shift();
+      if (!still) return;
+      const { frame, mark, media, out } = still;
+      const props = { ...shown, media: served(media), ...(mark ? { mark } : {}) };
+      await renderStill({
+        ...shared,
+        composition: { ...composition, props },
+        inputProps: props,
+        frame: Math.min(frame, composition.durationInFrames - 1),
+        output: out,
+        imageFormat: "png",
+        scale: STILL_SCALE,
+      });
+      await drawNext();
+    };
+    await Promise.all(Array.from({ length: STILLS_AT_ONCE }, drawNext));
   } else {
     await renderMedia({
       ...shared,

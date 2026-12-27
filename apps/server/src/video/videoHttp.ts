@@ -86,14 +86,21 @@ export const videoPreviewMedia = Effect.fn("video.previewMedia")(function* (
   } satisfies VideoPreviewMedia;
 });
 
-export const videoVersionView = Effect.fn("video.versionView")(function* ({
-  sources,
-  ...version
-}: VideoStudio.StoredVersion) {
+export const videoVersionView = Effect.fn("video.versionView")(function* (
+  root: string,
+  { sources, ...version }: VideoStudio.StoredVersion,
+) {
+  const studio = yield* VideoStudio.VideoStudio;
+  const clips = yield* studio.people(root, { timeline: version.timeline, sources });
+  const people = yield* Effect.forEach(clips, ([segmentId, { path, startsAtMs }]) =>
+    fileUrl(path).pipe(
+      Effect.map((relativeUrl) => [segmentId, { relativeUrl, startsAtMs }] as const),
+    ),
+  );
   const media = yield* Effect.forEach(sources.values(), (source) =>
     videoPreviewMedia(source).pipe(Effect.map((shown) => [source.mediaKey, shown] as const)),
   );
-  return { ...version, media: Object.fromEntries(media) };
+  return { ...version, media: Object.fromEntries(media), people: Object.fromEntries(people) };
 });
 
 export const videoMarkResult = Effect.fn("video.markResult")(function* (

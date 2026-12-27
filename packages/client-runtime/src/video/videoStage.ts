@@ -71,7 +71,7 @@ export function roughChoices(
 
 export function videoFinishRequest(version: number): string {
   // oxlint-disable-next-line t3code/no-untranslated-copy -- a request the agent reads
-  return `Build the final video from the rough cut v${version}: stage final, baseVersion ${version}. Keep its opening, words and order; add titles, b-roll where the footage fits, and style.`;
+  return `Build the final video from the rough cut v${version}: stage final, baseVersion ${version}. Keep its opening, words and order; add scenes that show what the key phrases mean, titles, b-roll where the footage fits, and style.`;
 }
 
 export function videoStyleRequest(input: {

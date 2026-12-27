@@ -16,6 +16,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import * as PersonCutout from "./PersonCutout.ts";
+import { runtimeDirectory } from "./runtimeDirectory.ts";
 import * as VideoMedia from "./VideoMedia.ts";
 import * as VideoRenderer from "./VideoRenderer.ts";
 import * as VideoStudio from "./VideoStudio.ts";
@@ -86,7 +88,7 @@ const layerMedia = Layer.effect(
 const layerRenderer = Layer.effect(
   VideoRenderer.VideoRenderer,
   Effect.gen(function* () {
-    const directory = (yield* VideoRenderer.runtimeDirectory) ?? "";
+    const directory = (yield* runtimeDirectory) ?? "";
     const fileSystem = yield* FileSystem.FileSystem;
     return VideoRenderer.VideoRenderer.of({
       runtime: Effect.succeed(directory),
@@ -96,8 +98,14 @@ const layerRenderer = Layer.effect(
     });
   }),
 );
+const layerCutout = Layer.succeed(PersonCutout.PersonCutout, {
+  cut: (media, { startMs, endMs }) =>
+    Effect.yieldNow.pipe(
+      Effect.as({ path: `${media.mediaKey}@${startMs}-${endMs}`, startsAtMs: startMs }),
+    ),
+});
 const layerStudio = VideoStudio.layer.pipe(
-  Layer.provide(Layer.merge(layerMedia, layerRenderer)),
+  Layer.provide(Layer.mergeAll(layerMedia, layerRenderer, layerCutout)),
   Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
 );
 
@@ -230,6 +238,68 @@ it.layer(layerStudio)("VideoStudio", (it) => {
       0, 2_000, 5_000, 9_500,
     ]);
   });
+
+  it("the check draws a scene after every step has come in", () => {
+    const slots = [
+      {
+        id: "sc",
+        startMs: 1_000,
+        endMs: 5_000,
+        content: {
+          kind: "scene",
+          name: "weights",
+          steps: [
+            { id: "one", startMs: 1_500 },
+            { id: "two", startMs: 1_900 },
+            { id: "three", startMs: 4_000 },
+          ],
+        },
+      },
+    ] as const;
+
+    expect(VideoStudio.qcTimes({ durationMs: 10_000, slots, cutaways: [] })).toEqual([
+      0, 1_867, 2_500, 3_000, 4_600, 5_000, 9_500,
+    ]);
+  });
+
+  it.effect("segments that ask for it get the person cut out, near ones in one clip", () =>
+    Effect.gen(function* () {
+      const { root, video, studio } = yield* inProject;
+      const [hook, payoff] = spec.segments;
+      if (!hook || !payoff) throw new Error("The spec has two segments.");
+      const segments = [
+        { ...hook, cutout: true },
+        { ...payoff, cutout: true },
+        { ...payoff, id: "s3" },
+      ];
+      yield* studio.writeVersion(video("a"), { summary: "", story, spec: { segments } });
+
+      const people = yield* studio.people(root, yield* studio.readVersion(video("a"), 1));
+
+      const clip = { path: "media/main/take.mp4@0-5000", startsAtMs: 0 };
+      expect([...people]).toEqual([
+        ["s1", clip],
+        ["s2", clip],
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("asking again while the person is being cut out waits for the same clip", () =>
+    Effect.gen(function* () {
+      const { root, video, studio } = yield* inProject;
+      const segments = spec.segments.map((segment) => ({ ...segment, cutout: true }));
+      yield* studio.writeVersion(video("a"), { summary: "", story, spec: { segments } });
+      const version = yield* studio.readVersion(video("a"), 1);
+
+      const [first, second] = yield* Effect.all(
+        [studio.people(root, version), studio.people(root, version)],
+        { concurrency: "unbounded" },
+      );
+
+      expect(first.size).toBe(2);
+      expect(second).toEqual(first);
+    }).pipe(Effect.scoped),
+  );
 
   it.effect("the guide gives an agent the workflow and both code references", () =>
     Effect.gen(function* () {

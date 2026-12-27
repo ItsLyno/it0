@@ -224,3 +224,90 @@ it("a phrase ends where the cut leaves it, so captions never run into the next s
   expect(texts({ lastWord: 1 }, 3)).toEqual(["Мы", "потеряли.", "клиентов."]);
   expect(texts({ lastWord: 1 }, 2)).toEqual(["Мы", "потеряли", "трёх", "клиентов."]);
 });
+
+const scene = {
+  id: "sc1",
+  over: { segment: "s1", firstWord: 0, lastWord: 3 },
+  content: {
+    kind: "scene" as const,
+    name: "lost",
+    steps: [
+      { id: "count", word: 2 },
+      { id: "clients", word: 3 },
+    ],
+  },
+};
+const lostSegment = { id: "s1", mediaKey: "media/main/take.mp4", firstWord: 0, lastWord: 3 };
+
+it("the steps of a scene start on their words, wherever the cut puts them", () => {
+  const { words, slots } = compiled({ segments: [lostSegment], slots: [scene] });
+
+  expect(slots[0]?.content).toEqual({
+    kind: "scene",
+    name: "lost",
+    steps: [
+      { id: "count", startMs: words[2]?.startMs },
+      { id: "clients", startMs: words[3]?.startMs },
+    ],
+  });
+});
+
+it("the steps of a scene over silent footage start after its beginning", () => {
+  const { slots } = compiled({
+    segments: [segment],
+    slots: [
+      {
+        id: "sc1",
+        startMs: 100,
+        durationMs: 2_000,
+        content: { ...scene.content, steps: [{ id: "count", afterMs: 700 }] },
+      },
+    ],
+  });
+
+  expect(slots[0]?.content).toMatchObject({ steps: [{ id: "count", startMs: 800 }] });
+});
+
+it("a scene step on a word nobody says, out of order or after the scene is reported", () => {
+  const withSteps = (
+    steps: ReadonlyArray<{ id: string; word: number } | { id: string; afterMs: number }>,
+  ) =>
+    issues({
+      segments: [{ ...lostSegment, cutWords: [2] }],
+      slots: [{ ...scene, content: { ...scene.content, steps } }],
+    });
+
+  expect(withSteps([{ id: "count", word: 2 }])).toEqual([
+    "slot sc1: step count: segment s1 does not speak word 2 inside the scene",
+  ]);
+  expect(
+    withSteps([
+      { id: "clients", word: 3 },
+      { id: "lost", word: 1 },
+    ]),
+  ).toEqual(["slot sc1: step lost starts before the step above it"]);
+  expect(withSteps([{ id: "late", afterMs: 60_000 }])).toEqual([
+    "slot sc1: step late starts after the scene ends",
+  ]);
+});
+
+it("a scene behind the person needs the footage under it cut out", () => {
+  const behind = { ...scene, content: { ...scene.content, layer: "behind" as const } };
+
+  expect(issues({ segments: [lostSegment], slots: [behind] })).toEqual([
+    "slot sc1: it is behind the person, so segment s1 needs cutout: true",
+  ]);
+  const { segments } = compiled({ segments: [{ ...lostSegment, cutout: true }], slots: [behind] });
+  expect(segments.map(({ cutout }) => cutout)).toEqual([true, true]);
+});
+
+it("a scene over the first and last words holds from the first frame to the last", () => {
+  const { slots, durationMs, words } = compiled({
+    segments: [{ ...lostSegment, keepPauses: true }],
+    slots: [scene],
+  });
+
+  expect(words[0]?.startMs).toBeGreaterThan(0);
+  expect(durationMs).toBeGreaterThan(words.at(-1)?.endMs ?? 0);
+  expect(slots).toMatchObject([{ startMs: 0, endMs: durationMs }]);
+});

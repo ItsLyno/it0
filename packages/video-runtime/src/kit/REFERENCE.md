@@ -27,15 +27,46 @@ Rules:
   order with its sound, plus the cutaways in their rects. Wrap it in elements with transforms or filters, or style
   each segment, to zoom, shake, recolour or transition.
 - useTimeline() → { fps, width, height, durationMs, segments, cutaways, words, slots }
-  - segments: [{ id, mediaKey, sourceStartMs, sourceEndMs, atMs, cropCenterXPermille, zoom }] — source time
+  - segments: [{ id, mediaKey, sourceStartMs, sourceEndMs, atMs, cropCenterXPermille, zoom, cutout? }] — source time
     sourceStartMs–sourceEndMs of the file mediaKey plays at output time atMs.
   - cutaways: [{ id, mediaKey, layout: "fullscreen" | "frame", rect: { x, y, width, height }, sourceStartMs, startMs, endMs }]
   - words: [{ text, startMs, endMs }] — the spoken words in output time.
-  - slots: [{ id, startMs, endMs, content: { kind: "title", text } | { kind: "stat_card", value, label } }]
+  - slots: [{ id, startMs, endMs, content }]; content is { kind: "title", text }, { kind: "stat_card", value, label }
+    or { kind: "scene", name, layer?, steps: [{ id, startMs }] }
 - useWords() → words with startFrame and endFrame.
 - useMsToFrame() → (ms) => frame. useTimeMs() → the current time in ms. useUnit() → 1 when the short side is 1080 px.
-- <Slots title={Title} statCard={StatCard} /> draws the slots on screen with the given components;
+- <Slots title={Title} statCard={StatCard} scenes={{ name: Component }} layer /> draws the slots on screen with the
+  given components. layer is "front" (default: titles, cards and scenes in front) or "behind" (scenes with that layer);
+  a look with scenes behind the person needs both.
   <BrollFrames frame={BrollFrame} /> draws a frame around every framed cutaway on screen.
+
+Scenes — graphics you write for one phrase, moved by its words:
+
+- A scene component gets { step, timeMs, durationMs }. step("id") is 0 until the step's word is spoken, then eases to 1
+  in 400 ms and stays there; step("id", 900) takes 900 ms. Drive every change with it. timeMs runs from 0.
+- useScene("name") → { presence, step, timeMs, durationMs }, for what moves around the scene: the stage, a dim, a zoom.
+  presence is 0 while the scene is off, 1 while it is on, eased over 350 ms. A scene that opens the video is on from
+  frame 0.
+- useAnySceneOn() → true while a scene is on screen. Hide <Captions /> then, unless the scene leaves them room.
+
+The person — segments with `cutout: true` have the people cut out of their background:
+
+- <Stage behind card progress dim backdrop segmentStyle /> — the footage with the person as a layer of their own.
+  Use it instead of <Cut />, never with it.
+  - behind: what goes between the background and the person, such as <Slots layer="behind" … />.
+  - dim: 0 to 1, darkens the background and leaves the person lit.
+  - card { x, y, width, height, radius, topAt } with progress 0 to 1: the footage shrinks from the full frame into the
+    card, and the head comes out over its top edge. topAt is the height in the footage, 0 to 1, that meets the top edge:
+    the forehead, read from an extracted frame. backdrop is the colour around the card.
+- <Person segmentStyle /> — only the cut-out people, for a layout <Stage /> cannot do. Move it exactly like <Cut />.
+
+Pieces, all plain and coloured by you; 0-to-1 values usually come from step():
+
+- <FitText text width maxSize family weight style /> — one line, as large as the width allows.
+- <Meter value width height color track /> — a bar that fills.
+- <Toggle on height color track knob /> — a switch.
+- <Balance tilt width color left right /> — scales; tilt -1 left side down, 0 level, 1 right side down.
+- <Chain items shown gap color /> — steps joined by a growing line; shown holds 0 to 1 per item.
 
 remotion: AbsoluteFill, Sequence, Img, interpolate, spring, Easing, random, useCurrentFrame, useVideoConfig.
 
@@ -63,6 +94,88 @@ export default function Look() {
       <BrollFrames frame={BrollFrame} />
       <Slots title={Title} statCard={StatCard} />
       <Captions />
+    </AbsoluteFill>
+  );
+}
+```
+
+Example — a word behind the head, then the person in a card under scales that tip on a word. The timeline has the
+scenes "word" (layer "behind") and "price" with the steps "one" and "rest", over segments with `cutout: true`:
+
+```tsx
+import { AbsoluteFill } from "remotion";
+import {
+  Balance,
+  FitText,
+  Slots,
+  Stage,
+  useAnySceneOn,
+  useScene,
+  type SceneProps,
+} from "@studio/kit";
+import { Captions, StatCard, Title, tokens } from "@studio/design";
+
+const { colors, fonts } = tokens;
+const CARD = { x: 190, y: 1060, width: 700, height: 860, radius: 48, topAt: 0.2 };
+
+function Word({ timeMs }: SceneProps) {
+  const settle = Math.max(0, 1 - timeMs / 300);
+  return (
+    <AbsoluteFill style={{ top: 260, left: 60, transform: `translateY(${settle * 120}px)` }}>
+      <FitText
+        text="SACRIFICE"
+        width={900}
+        maxSize={300}
+        family={fonts.display}
+        weight={800}
+        style={{ color: colors.accent }}
+      />
+    </AbsoluteFill>
+  );
+}
+
+function Price({ step }: SceneProps) {
+  const label = (text: string, shown: number) => (
+    <div
+      style={{
+        opacity: shown,
+        fontFamily: `"${fonts.body}"`,
+        fontWeight: 700,
+        fontSize: 56,
+        color: "#141414",
+      }}
+    >
+      {text}
+    </div>
+  );
+  return (
+    <AbsoluteFill style={{ top: 420, left: 110 }}>
+      <Balance
+        tilt={step("rest", 700) - step("one") * 0.4}
+        width={860}
+        color="#141414"
+        left={label("one thing", step("one"))}
+        right={label("everything else", step("rest"))}
+      />
+    </AbsoluteFill>
+  );
+}
+
+export default function Look() {
+  const price = useScene("price");
+  const word = useScene("word");
+  const sceneOn = useAnySceneOn();
+  return (
+    <AbsoluteFill>
+      <Stage
+        card={CARD}
+        progress={price.presence}
+        backdrop="#ECEAE3"
+        dim={0.35 * word.presence}
+        behind={<Slots layer="behind" scenes={{ word: Word }} />}
+      />
+      <Slots title={Title} statCard={StatCard} scenes={{ price: Price }} />
+      {sceneOn ? null : <Captions />}
     </AbsoluteFill>
   );
 }

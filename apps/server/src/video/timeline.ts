@@ -6,6 +6,7 @@ import {
   type CompositionTimeline,
   type PlacedCutaway,
   type PlacedSegment,
+  type PlacedSlotContent,
   type VideoPause,
   type VideoProbe,
   type VideoSegmentRole,
@@ -19,6 +20,7 @@ export const PAUSE_MIN_MS = 350;
 const PAUSE_EDGE_MS = 70;
 const WORD_LEAD_MS = 60;
 const WORD_TAIL_MS = 100;
+const SLOT_REACHES_EDGE_MS = 300;
 const FRAME_MS = 1_000 / VIDEO_FPS;
 const NO_ZOOM: VideoZoom = { fromPermille: 1_000, toPermille: 1_000 };
 const FULL_FRAME = { x: 0, y: 0, width: VIDEO_WIDTH, height: VIDEO_HEIGHT };
@@ -78,6 +80,7 @@ export function compileTimeline(
         atMs,
         cropCenterXPermille: segment.cropCenterXPermille ?? 500,
         zoom: zooms[index] ?? NO_ZOOM,
+        ...(segment.cutout ? { cutout: true } : {}),
       });
       placed.push(...placeWords(kept, range, atMs));
       atMs += range.endMs - range.startMs;
@@ -121,11 +124,21 @@ export function compileTimeline(
       return [{ item, ...range }];
     });
   const cutaways = placeAll("cutaway", spec.cutaways ?? [], 0);
-  const slots = placeAll("slot", spec.slots ?? [], VIDEO_MIN_SLOT_MS);
+  const slots = placeAll("slot", spec.slots ?? [], VIDEO_MIN_SLOT_MS).map((slot) =>
+    "over" in slot.item ? reachEdges(slot, atMs) : slot,
+  );
   for (const { item, startMs, endMs } of cutaways) {
     const issue = "over" in item && footageIssue(item, endMs - startMs, sources);
     if (issue) issues.push(issue);
   }
+  const placedSlots = slots.map(({ item, startMs, endMs }) => {
+    const { id } = item;
+    const content = placeContent(item, { startMs, endMs }, spoken, issues);
+    if (content.kind === "scene" && content.layer === "behind") {
+      issues.push(...behindIssues(id, { startMs, endMs }, placedShots));
+    }
+    return { id, startMs, endMs, content };
+  });
   if (issues.length > 0) return { ok: false, issues };
   return {
     ok: true,
@@ -137,12 +150,7 @@ export function compileTimeline(
       durationMs: atMs,
       segments,
       cutaways: cutaways.map(placeCutaway),
-      slots: slots.map(({ item: { id, content }, startMs, endMs }) => ({
-        id,
-        startMs,
-        endMs,
-        content,
-      })),
+      slots: placedSlots,
       words: [...spoken.values()].flat().map(({ word }) => word),
     },
   };
@@ -184,6 +192,8 @@ function findSourceIssues(
     if (!source) issues.push(`segment ${id}: ${notIngested(mediaKey)}`);
     else if (source.probe.kind === "audio")
       issues.push(`segment ${id}: ${mediaKey} has no picture`);
+    else if (segment.cutout && source.probe.kind === "image")
+      issues.push(`segment ${id}: ${mediaKey} is a picture; cutout works on video`);
     else if ("firstWord" in segment) issues.push(...wordIssues(segment, source));
     else if (segment.sourceEndMs - segment.sourceStartMs < FRAME_MS) {
       issues.push(`segment ${id}: sourceEndMs must be at least one frame after sourceStartMs`);
@@ -236,6 +246,14 @@ const outputRange = ({ startMs, durationMs }: { startMs: number; durationMs: num
   endMs: startMs + durationMs,
 });
 
+function reachEdges<Item>(slot: Placed<Item>, videoMs: number): Placed<Item> {
+  return {
+    ...slot,
+    startMs: slot.startMs <= SLOT_REACHES_EDGE_MS ? 0 : slot.startMs,
+    endMs: videoMs - slot.endMs <= SLOT_REACHES_EDGE_MS ? videoMs : slot.endMs,
+  };
+}
+
 function rangeOver(
   { segment, firstWord, lastWord }: OverWords,
   spoken: ReadonlyMap<string, ReadonlyArray<IndexedWord>>,
@@ -250,6 +268,56 @@ function rangeOver(
   if (!first || !last) return null;
   const endMs = Math.min(limitMs, Math.max(last.endMs, first.startMs + minMs));
   return { startMs: Math.max(0, Math.min(first.startMs, endMs - minMs)), endMs };
+}
+
+function placeContent(
+  slot: SpecSlot,
+  { startMs, endMs }: Range,
+  spoken: ReadonlyMap<string, ReadonlyArray<IndexedWord>>,
+  issues: Array<string>,
+): PlacedSlotContent {
+  const { id, content } = slot;
+  if (content.kind !== "scene") return content;
+  const steps: Array<{ id: string; startMs: number }> = [];
+  for (const step of content.steps) {
+    const issue = (problem: string) => issues.push(`slot ${id}: step ${step.id}${problem}`);
+    let atMs: number;
+    if ("afterMs" in step) atMs = startMs + step.afterMs;
+    else if (!("over" in slot)) {
+      issue(" names a word, but the scene is not over words; use afterMs");
+      continue;
+    } else {
+      const { segment, firstWord, lastWord } = slot.over;
+      const spokenWord = (spoken.get(segment) ?? []).find(
+        ({ index }) => index === step.word && index >= firstWord && index <= lastWord,
+      );
+      if (!spokenWord) {
+        issue(`: segment ${segment} does not speak word ${step.word} inside the scene`);
+        continue;
+      }
+      atMs = Math.max(startMs, spokenWord.word.startMs);
+    }
+    if (steps.some((earlier) => earlier.id === step.id)) issue(": the id is used twice");
+    if (atMs < (steps.at(-1)?.startMs ?? 0)) issue(" starts before the step above it");
+    if (atMs >= endMs) issue(" starts after the scene ends");
+    steps.push({ id: step.id, startMs: atMs });
+  }
+  return { ...content, steps };
+}
+
+function behindIssues(
+  id: string,
+  { startMs, endMs }: Range,
+  shots: ReadonlyArray<PlacedShot>,
+): Array<string> {
+  return shots
+    .filter(
+      ({ segment, ...shot }) => !segment.cutout && shot.startMs < endMs && shot.endMs > startMs,
+    )
+    .map(
+      ({ segment }) =>
+        `slot ${id}: it is behind the person, so segment ${segment.id} needs cutout: true`,
+    );
 }
 
 type IndexedWord = { readonly index: number; readonly word: VideoWord };

@@ -11,6 +11,7 @@ import {
 } from "@t3tools/client-runtime/video-marks";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { VideoMark, VideoProject, VideoVersionView } from "@t3tools/contracts/video";
+import { personClipKey } from "@t3tools/video-runtime/media";
 import type { ShownVersion } from "@t3tools/video-runtime/protocol";
 import {
   CircleDotIcon,
@@ -380,12 +381,16 @@ function shownVersion(
     source: view.look,
     design: view.design,
     timeline: view.timeline,
-    media: Object.fromEntries(
-      Object.entries(view.media).map(([key, { kind, relativeUrl }]) => [
+    media: Object.fromEntries([
+      ...Object.entries(view.media).map(([key, { kind, relativeUrl }]) => [
         key,
         { kind: kind === "image" ? kind : "video", url: resolveUrl(relativeUrl) },
       ]),
-    ),
+      ...Object.entries(view.people ?? {}).map(([id, { relativeUrl, startsAtMs }]) => [
+        personClipKey({ id }),
+        { kind: "video", url: resolveUrl(relativeUrl), startsAtMs },
+      ]),
+    ]),
   };
 }
 

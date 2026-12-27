@@ -66,12 +66,41 @@ export const VideoZoom = Schema.Struct({
 }).annotate({ description: "Scale across the shot in permille; 1000 is no zoom." });
 export type VideoZoom = typeof VideoZoom.Type;
 
-export const VideoSlotContent = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("title"), text: Schema.String }),
+const TitleContent = Schema.Struct({ kind: Schema.Literal("title"), text: Schema.String });
+const StatCardContent = Schema.Struct({
+  kind: Schema.Literal("stat_card"),
+  value: Schema.String,
+  label: Schema.String,
+});
+const sceneFields = {
+  kind: Schema.Literal("scene"),
+  name: Id.annotate({ description: "The look draws the scene with its component of this name." }),
+  layer: Schema.optionalKey(
+    Schema.Literals(["front", "behind"]).annotate({
+      description: "`behind` puts it between the background and the person. Default front.",
+    }),
+  ),
+};
+
+const VideoSceneStep = Schema.Union([
   Schema.Struct({
-    kind: Schema.Literal("stat_card"),
-    value: Schema.String,
-    label: Schema.String,
+    id: Id,
+    word: NonNegativeInt.annotate({ description: "Starts with this word of the segment." }),
+  }),
+  Schema.Struct({
+    id: Id,
+    afterMs: NonNegativeInt.annotate({ description: "Starts this long after the scene does." }),
+  }),
+]);
+
+export const VideoSlotContent = Schema.Union([
+  TitleContent,
+  StatCardContent,
+  Schema.Struct({
+    ...sceneFields,
+    steps: Schema.Array(VideoSceneStep)
+      .check(Schema.isMaxLength(12))
+      .annotate({ description: "What changes in the scene, in order." }),
   }),
 ]);
 export type VideoSlotContent = typeof VideoSlotContent.Type;
@@ -92,6 +121,12 @@ const segmentFields = {
     Permille.annotate({ description: "Horizontal centre of the 9:16 crop. Default 500." }),
   ),
   zoom: Schema.optionalKey(VideoZoom),
+  cutout: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Cut the people out of the background, so graphics can go behind them. Takes about 3 s per second of footage; set it only where a scene needs it.",
+    }),
+  ),
   keepPauses: Schema.optionalKey(
     Schema.Boolean.annotate({
       description: "Pauses over 350 ms are cut down to 140 ms unless this is true.",
@@ -175,6 +210,7 @@ export const PlacedSegment = Schema.Struct({
   atMs: NonNegativeInt,
   cropCenterXPermille: Permille,
   zoom: VideoZoom,
+  cutout: Schema.optionalKey(Schema.Boolean),
 });
 export type PlacedSegment = typeof PlacedSegment.Type;
 
@@ -190,11 +226,21 @@ export const PlacedCutaway = Schema.Struct({
 });
 export type PlacedCutaway = typeof PlacedCutaway.Type;
 
+export const PlacedSlotContent = Schema.Union([
+  TitleContent,
+  StatCardContent,
+  Schema.Struct({
+    ...sceneFields,
+    steps: Schema.Array(Schema.Struct({ id: Schema.String, startMs: NonNegativeInt })),
+  }),
+]);
+export type PlacedSlotContent = typeof PlacedSlotContent.Type;
+
 export const PlacedSlot = Schema.Struct({
   id: Schema.String,
   startMs: NonNegativeInt,
   endMs: NonNegativeInt,
-  content: VideoSlotContent,
+  content: PlacedSlotContent,
 });
 export type PlacedSlot = typeof PlacedSlot.Type;
 
@@ -382,6 +428,12 @@ export type VideoPreviewMedia = typeof VideoPreviewMedia.Type;
 export const VideoVersionView = Schema.Struct({
   ...VideoVersion.fields,
   media: Schema.Record(Schema.String, VideoPreviewMedia),
+  people: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({ relativeUrl: Schema.String, startsAtMs: NonNegativeInt }),
+    ),
+  ),
 });
 export type VideoVersionView = typeof VideoVersionView.Type;
 

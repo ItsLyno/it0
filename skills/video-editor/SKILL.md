@@ -45,8 +45,8 @@ Outtakes, small talk and retakes often have no complete thought. Do not cover th
 
 1. Pass `stage: "final"` and the chosen rough cut as `baseVersion`. Keep its segments, words and story unless the user asked for a change there.
 2. Pin titles, stat cards and cutaways to words with `over`, so they stay in place when the cut changes. Use output times only over silent footage.
-3. Hide jump cuts and set the style (below).
-4. `video_render_qc` draws the first frame, the middle, the end and every title and cutaway. Open every one and check it against the list at the end. Fix problems in a new version before you answer.
+3. Plan the scenes (below), then hide jump cuts and set the style.
+4. `video_render_qc` draws the first frame, the middle, the end, every title and cutaway, and every step of a scene. Open every one and check it against the list at the end. Fix problems in a new version before you answer.
 5. Tell the user in two or three sentences what you added and why. The version opens in their Video tab. Export with `video_export_mp4` only when asked.
 
 ## The cut
@@ -67,6 +67,23 @@ Outtakes, small talk and retakes often have no complete thought. Do not cover th
 - Titles have at most seven words and do not repeat the captions word for word.
 - Captions come from the transcript through the design system's `<Captions />`. Do not type them into the look.
 
+## Scenes
+
+A scene is graphics made for one phrase. It shows what the words mean while they are said; a plain caption only repeats them. Before you write any code, go through the script phrase by phrase and write one line for each: what it means, what the viewer sees, which word sets off which change.
+
+- **One phrase, one picture.** A choice is a switch, a trade-off is scales, a length of time is a bar that fills, a process is a chain of steps, a list is items that arrive one by one, one strong word is that word, huge, behind the person. If no picture comes to mind, leave the phrase to the face and the captions.
+- **Something changes.** A scene has two to five `steps`, each on the word that causes it: the number lands when it is said, the scales tip on "but". A card that fades in and stands still is not a scene.
+- **Rhythm.** A scene lasts 2 to 4 seconds. Alternate: face, scene, face. Put plain footage between scenes, and do not use the same layout twice in a row. A 20-second video holds three or four scenes.
+- **Depth.** With `cutout: true` on the segment, the head covers part of a huge word behind it, or stands out over the top edge of a card. The word must stay readable: cover the lower part of a few letters, not the middle of a short word. If a hand or the head hides the meaning, move it up or put it in front.
+- **Little text.** One small lead-in and one large word or number. Never the whole sentence, never what the captions show at the same moment.
+- **Letters keep their shape.** Make a word bigger with its size, never by stretching it with `scaleX` or `scaleY`. A long word is simply smaller, or breaks into two lines.
+- **Nothing made up.** Numbers, names, quotes and results in a scene come from the transcript or the user. Without a number, show the relation, not an invented value.
+- **Their style, not a default one.** Colours and fonts come from the design system, and from the footage when it has a colour of its own. Avoid what marks a video as generated: blue gradients, glass cards, glows, stock 3D objects, an icon beside every label.
+
+A cutout costs about 3 seconds of work per second of footage. Split a long segment, so only the part under the scene has it. When `video_write_version` says the people are still being cut out, send the same version again.
+
+A reference in `copy-this` gives structure: how long scenes last, what alternates with what, where the text sits, how things move. Take that, and leave its colours, pictures and wording unless the user asks for them.
+
 ## Safe zones (1080×1920)
 
 Keep text and faces inside x 60–960, y 220–1440. Platforms cover the rest: the top bar, the buttons on the right, the caption and account at the bottom.
@@ -81,7 +98,8 @@ A request can carry marks the user placed on a version: a point, a box or a stre
 
 ## Check every QC frame
 
-- No text or graphics over the face.
+- No text or graphics over the face; a word behind the head can still be read.
+- Every step of a scene shows what is said at that moment, and nothing overlaps or runs past its box.
 - Nothing important outside the safe zone.
 - Text is readable at phone size, and no line is cut off.
 - The picture is framed as intended, with no empty or black areas.

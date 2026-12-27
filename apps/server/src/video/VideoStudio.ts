@@ -1,6 +1,7 @@
 import {
   CompositionTimeline,
   StyleCoords,
+  VIDEO_FPS,
   VIDEO_MEDIA_FOLDERS,
   VideoError,
   VideoMark,
@@ -33,6 +34,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import * as PersonCutout from "./PersonCutout.ts";
 import { hookLine, storyIssues } from "./story.ts";
 import { compileTimeline, outputWordAt, type Shot } from "./timeline.ts";
 import { unusedFile } from "./unusedFile.ts";
@@ -44,7 +46,9 @@ export type VideoDesignPreset = (typeof VIDEO_DESIGNS)[number];
 
 const PROGRESS_STEP = 0.02;
 const FRAME_MAX_SIDE = 960;
-const QC_MAX_FRAMES = 10;
+const QC_MAX_FRAMES = 24;
+const QC_STEP_SETTLED_MS = 600;
+const CUTOUT_ANSWER_WITHIN = "45 seconds";
 const IGNORED = {
   ".studio": "cache/\nframes/\ntrash/\n",
   media: "*\n!.gitignore\n",
@@ -135,6 +139,10 @@ export class VideoStudio extends Context.Service<
       place: VideoPlace,
       draft: VideoVersionDraft,
     ) => Effect.Effect<CheckedDraft & { readonly meta: VideoVersionMeta }, VideoError>;
+    readonly people: (
+      root: string,
+      version: Pick<StoredVersion, "timeline" | "sources">,
+    ) => Effect.Effect<PersonCutout.PeopleClips, VideoError>;
     readonly renderQc: (
       place: VideoPlace,
       version: number,
@@ -155,15 +163,28 @@ export class VideoStudio extends Context.Service<
   }
 >()("t3/video/VideoStudio") {}
 
+const joinOrStart = <A, E, R>(
+  running: FiberMap.FiberMap<string, A, E>,
+  key: string,
+  work: Effect.Effect<A, E, R>,
+) =>
+  FiberMap.get(running, key).pipe(
+    Effect.flatMap((found) =>
+      Option.isSome(found) ? Effect.succeed(found.value) : FiberMap.run(running, key, work),
+    ),
+  );
+
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;
   const videoMedia = yield* VideoMedia.VideoMedia;
   const renderer = yield* VideoRenderer.VideoRenderer;
+  const personCutout = yield* PersonCutout.PersonCutout;
   const oneWrite = yield* Semaphore.make(1);
   const changes = yield* PubSub.unbounded<string>();
   const ingests = yield* FiberMap.make<string, VideoMedia.IngestedMedia, VideoError>();
+  const cutting = yield* FiberMap.make<string, PersonCutout.PersonClip, VideoError>();
   const exporting = yield* FiberMap.make<string, string, VideoError>();
   const exportStates = new Map<string, VideoExport>();
   const ingestProblems = new Map<string, { readonly sizeBytes: number; readonly text: string }>();
@@ -272,7 +293,7 @@ const make = Effect.gen(function* () {
   });
 
   const startIngest = (root: string, mediaKey: string, sizeBytes: number) =>
-    FiberMap.run(
+    joinOrStart(
       ingests,
       jobKey(root, mediaKey),
       ensureLayout(root).pipe(
@@ -284,7 +305,6 @@ const make = Effect.gen(function* () {
         ),
         Effect.onExit(() => changed(root)),
       ),
-      { onlyIfMissing: true },
     );
 
   /** Footage gets ready by itself, however it came into the folder. */
@@ -543,6 +563,25 @@ const make = Effect.gen(function* () {
   const checkVersion: VideoStudio["Service"]["checkVersion"] = (place, draft) =>
     compileDraft(place, draft).pipe(Effect.map(({ timeline, shots }) => ({ timeline, shots })));
 
+  const people: VideoStudio["Service"]["people"] = Effect.fn("VideoStudio.people")(function* (
+    root,
+    { timeline, sources },
+  ) {
+    const clips = yield* Effect.forEach(
+      PersonCutout.cutoutRanges(timeline),
+      Effect.fnUntraced(function* (range) {
+        const source = sources.get(range.mediaKey);
+        if (!source) return [];
+        const key = jobKey(root, `${range.mediaKey}\n${range.startMs}-${range.endMs}`);
+        const fiber = yield* joinOrStart(cutting, key, personCutout.cut(source, range));
+        const clip = yield* Fiber.join(fiber);
+        return range.segmentIds.map((id) => [id, clip] as const);
+      }),
+      { concurrency: "unbounded" },
+    );
+    return new Map(clips.flat());
+  });
+
   const storeCode = Effect.fnUntraced(function* (root: string, source: string) {
     const sha = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(source));
     yield* fileSystem.makeDirectory(studio(root, "code"), { recursive: true });
@@ -560,6 +599,14 @@ const make = Effect.gen(function* () {
       const { root } = place;
       const { spec, look, design, timeline, shots, ...kept } = yield* compileDraft(place, draft);
       const marks = yield* Effect.forEach(draft.markIds ?? [], (id) => readMark(place, id));
+      const cutOut = yield* people(root, { timeline, sources: yield* sourcesOf(root, spec) }).pipe(
+        Effect.timeoutOption(CUTOUT_ANSWER_WITHIN),
+      );
+      if (Option.isNone(cutOut)) {
+        return yield* invalid(
+          "Nothing is saved yet: the people are still being cut out of the footage. Send the same version again; it continues where it was.",
+        );
+      }
       yield* ensureLayout(root);
       const meta: VideoVersionMeta = {
         version: ((yield* versionNumbers(place)).at(-1) ?? 0) + 1,
@@ -598,10 +645,16 @@ const make = Effect.gen(function* () {
     oneWrite.withPermits(1),
   );
 
-  const rendered = ({ sources, ...version }: StoredVersion): VideoRenderer.RenderedVersion => ({
-    ...version,
-    media: sources,
-  });
+  const rendered = (root: string, stored: StoredVersion) =>
+    people(root, stored).pipe(
+      Effect.map((cutOut): VideoRenderer.RenderedVersion => ({
+        timeline: stored.timeline,
+        look: stored.look,
+        design: stored.design,
+        media: stored.sources,
+        people: cutOut,
+      })),
+    );
 
   const renderQc: VideoStudio["Service"]["renderQc"] = Effect.fn("VideoStudio.renderQc")(
     function* (place, version) {
@@ -612,7 +665,7 @@ const make = Effect.gen(function* () {
         timeMs,
         target: path.join(directory, `${timeMs}ms.png`),
       }));
-      yield* renderer.renderStills(rendered(stored), stills);
+      yield* renderer.renderStills(yield* rendered(place.root, stored), stills);
       return stills.map(({ target }) => target);
     },
     Effect.catchTags({ PlatformError: unwritable }),
@@ -628,7 +681,7 @@ const make = Effect.gen(function* () {
         videoDirectory(place, "marks", `${mark.id}.json`),
         yield* markFile.encode(mark).pipe(Effect.orDie),
       );
-      yield* renderer.renderStills(rendered(stored), [
+      yield* renderer.renderStills(yield* rendered(place.root, stored), [
         { timeMs: mark.timeMs, target: snapshot, mark },
       ]);
       return { mark, snapshot };
@@ -663,11 +716,15 @@ const make = Effect.gen(function* () {
       yield* ensureLayout(place.root);
       const file = yield* exportTarget(place, version, title);
       let shown = 0;
-      yield* renderer.renderVideo(rendered(stored), path.join(place.root, file), (progress) => {
-        if (progress - shown < PROGRESS_STEP) return;
-        shown = progress;
-        report({ version, status: "running", progress });
-      });
+      yield* renderer.renderVideo(
+        yield* rendered(place.root, stored),
+        path.join(place.root, file),
+        (progress) => {
+          if (progress - shown < PROGRESS_STEP) return;
+          shown = progress;
+          report({ version, status: "running", progress });
+        },
+      );
       yield* fileSystem.writeFileString(exportRecord(place, version), file);
       return file;
     }).pipe(
@@ -682,7 +739,7 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-    const fiber = yield* FiberMap.run(exporting, key, work, { onlyIfMissing: true });
+    const fiber = yield* joinOrStart(exporting, key, work);
     return yield* Fiber.join(fiber);
   });
 
@@ -711,6 +768,7 @@ const make = Effect.gen(function* () {
     readVersion,
     checkVersion,
     writeVersion,
+    people,
     renderQc,
     addMark,
     exportVersion,
@@ -726,14 +784,24 @@ const footageFolder = (mimeType: string): VideoMediaFolder | null => {
   return mimeType.startsWith("audio/") ? "extras" : null;
 };
 
-/** The cover, the ends, and every title and cutaway while it is on screen. */
+/** The cover, the ends, every title and cutaway while it is on screen, and every step of a scene. */
 export function qcTimes({
   durationMs,
   slots,
   cutaways,
 }: Pick<CompositionTimeline, "durationMs" | "slots" | "cutaways">): ReadonlyArray<number> {
   const shown = [...slots, ...cutaways].map(({ startMs, endMs }) => (startMs + endMs) / 2);
-  const times = [0, durationMs * 0.5, durationMs * 0.95, ...shown].map(Math.round);
+  const steps = slots.flatMap(({ content, endMs }) =>
+    content.kind === "scene"
+      ? content.steps.map(({ startMs }, index) =>
+          Math.min(
+            startMs + QC_STEP_SETTLED_MS,
+            (content.steps[index + 1]?.startMs ?? endMs) - 1_000 / VIDEO_FPS,
+          ),
+        )
+      : [],
+  );
+  const times = [0, durationMs * 0.5, durationMs * 0.95, ...shown, ...steps].map(Math.round);
   return [...new Set(times)].slice(0, QC_MAX_FRAMES).toSorted((a, b) => a - b);
 }
 

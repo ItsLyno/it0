@@ -5,8 +5,12 @@ import {
   type VideoMark,
 } from "@t3tools/contracts/video";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { cutawayClipKey, segmentClipKey, type MediaFile } from "@t3tools/video-runtime/media";
-import * as NodeModule from "node:module";
+import {
+  cutawayClipKey,
+  personClipKey,
+  segmentClipKey,
+  type MediaFile,
+} from "@t3tools/video-runtime/media";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -17,6 +21,8 @@ import * as Semaphore from "effect/Semaphore";
 
 import * as ProcessRunner from "../processRunner.ts";
 import * as Ffmpeg from "./Ffmpeg.ts";
+import type { PeopleClips } from "./PersonCutout.ts";
+import { runtimeDirectory } from "./runtimeDirectory.ts";
 import * as VideoMedia from "./VideoMedia.ts";
 
 type LocalMedia = Record<string, Omit<MediaFile, "url"> & { readonly path: string }>;
@@ -26,6 +32,7 @@ export type RenderedVersion = {
   readonly look: string;
   readonly design: string;
   readonly media: ReadonlyMap<string, VideoMedia.IngestedMedia>;
+  readonly people: PeopleClips;
 };
 
 export type StillRequest = {
@@ -60,15 +67,6 @@ export class VideoRenderer extends Context.Service<
     ) => Effect.Effect<void, VideoError>;
   }
 >()("t3/video/VideoRenderer") {}
-
-/** The package's own folder, not its node_modules link: the guide lives beside `packages`. */
-export const runtimeDirectory = Effect.gen(function* () {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const packageFile = NodeModule.findPackageJSON("@t3tools/video-runtime", import.meta.url);
-  if (packageFile === undefined) return undefined;
-  return path.dirname(yield* fileSystem.realPath(packageFile));
-}).pipe(Effect.orElseSucceed(() => undefined));
 
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -194,6 +192,27 @@ const make = Effect.gen(function* () {
       });
       media[item.key] = { path: file, kind: "image" };
     }
+    for (const segment of version.timeline.segments) {
+      const person = version.people.get(segment.id);
+      const lengthMs = segment.sourceEndMs - segment.sourceStartMs;
+      const insideMs = timeMs - segment.atMs;
+      if (!person || insideMs < -34 || insideMs >= lengthMs + 34) continue;
+      const file = path.join(directory, `${prefix}-${segment.id}.png`);
+      const atMs =
+        segment.sourceStartMs + Math.min(Math.max(0, insideMs), lengthMs) - person.startsAtMs;
+      yield* ffmpeg.run([
+        "-ss",
+        (atMs / 1_000).toFixed(3),
+        "-c:v",
+        "libvpx-vp9",
+        "-i",
+        person.path,
+        "-frames:v",
+        "1",
+        file,
+      ]);
+      media[personClipKey(segment)] = { path: file, kind: "image" };
+    }
     return media;
   });
 
@@ -276,7 +295,13 @@ const make = Effect.gen(function* () {
       }),
       { concurrency: 2 },
     );
-    return Object.fromEntries(prepared) satisfies LocalMedia;
+    const people = segments.flatMap((segment) => {
+      const person = version.people.get(segment.id);
+      return person
+        ? [[personClipKey(segment), { ...person, kind: "video" as const }] as const]
+        : [];
+    });
+    return Object.fromEntries([...prepared, ...people]) satisfies LocalMedia;
   });
 
   const renderVideo: VideoRenderer["Service"]["renderVideo"] = Effect.fn(

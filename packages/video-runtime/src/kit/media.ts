@@ -5,3 +5,4 @@ export type MediaFiles = Record<string, MediaFile>;
 
 export const segmentClipKey = (segment: Pick<PlacedSegment, "id">) => `segment:${segment.id}`;
 export const cutawayClipKey = (cutaway: Pick<PlacedCutaway, "id">) => `cutaway:${cutaway.id}`;
+export const personClipKey = (segment: Pick<PlacedSegment, "id">) => `person:${segment.id}`;
