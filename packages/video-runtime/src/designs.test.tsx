@@ -92,3 +92,12 @@ test.each(DESIGNS)(
     expect(design.tokens.fonts).toEqual({ display: theme.display, body: theme.body });
   },
 );
+
+test.each(DESIGNS)(
+  "the %s title is solid from its first frame, which is the cover",
+  (_, source) => {
+    show(load(source), 0);
+
+    expect(screen.getByText(/Почему\?/i).parentElement?.style.opacity).toBe("1");
+  },
+);

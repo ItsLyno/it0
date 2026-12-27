@@ -183,8 +183,6 @@ export interface McpInvocationScope {
   readonly origin?: string | undefined;
   /** False when the calling thread's project is on no forge T3 reads; `/mcp` reads it per request. */
   readonly forge?: boolean;
-  /** True when the calling thread works in a folder with video footage; read per request. */
-  readonly videoProject?: boolean;
   /** Set from `t3-tool-exposure` when an ACP client defers optional T3 MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
@@ -300,13 +298,6 @@ export const hiddenWithoutForge = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.forge !== false;
-};
-
-/** `McpSchema.EnabledWhen` for video tools: threads in a video project only. */
-export const onlyInVideoProjects = (): boolean => {
-  const fiber = Fiber.getCurrent();
-  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return scope?.thread !== undefined && scope.videoProject === true;
 };
 
 export type McpCapabilityError<C extends McpCapability> = C extends "preview"

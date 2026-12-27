@@ -15,7 +15,8 @@ Required exports:
 - tokens → { colors: { [name]: "#RRGGBB" or "#RRGGBBAA" }, fonts: { display, body } }. colors must include accent;
   add any other named colours the style needs.
 - Captions() — the spoken words on screen. Read them with useWords() or useTimeline().words and the current time.
-- Title({ text, timeMs, durationMs }) — the hook title; timeMs runs from 0 while it is on screen.
+- Title({ text, timeMs, durationMs }) — the hook title; timeMs runs from 0 while it is on screen. Its first frame is the
+  cover of the video, so it is readable at timeMs 0: let it move in, never fade in.
 - StatCard({ value, label, timeMs, durationMs }) — a number with its label.
 - BrollFrame({ cutaway }) — what surrounds a framed cutaway; cutaway.rect is { x, y, width, height } in output px.
   Export anything else the style needs (a Transition, a Grade, a LowerThird); the looks see the code and can use it.

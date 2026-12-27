@@ -509,10 +509,14 @@ import {
 } from "./homeWidget.ts";
 import {
   VideoError,
+  VideoExportInput,
   VideoImportInput,
   VideoImportResult,
   VideoMarkInput,
   VideoMarkResult,
+  VideoMediaInput,
+  VideoMoveMediaInput,
+  VideoPreviewMedia,
   VideoProject,
   VideoProjectInput,
   VideoVersionInput,
@@ -737,7 +741,9 @@ export const WS_METHODS = {
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   videoSubscribe: "video.subscribe",
   videoReadVersion: "video.readVersion",
-  videoSetup: "video.setup",
+  videoReadMedia: "video.readMedia",
+  videoPrepareMedia: "video.prepareMedia",
+  videoMoveMedia: "video.moveMedia",
   videoImport: "video.import",
   videoAddMark: "video.addMark",
   videoExport: "video.export",
@@ -2760,8 +2766,19 @@ const WsVideoReadVersionRpc = Rpc.make(WS_METHODS.videoReadVersion, {
   error: VideoRequestError,
 });
 
-const WsVideoSetupRpc = Rpc.make(WS_METHODS.videoSetup, {
-  payload: VideoProjectInput,
+const WsVideoReadMediaRpc = Rpc.make(WS_METHODS.videoReadMedia, {
+  payload: VideoMediaInput,
+  success: VideoPreviewMedia,
+  error: VideoRequestError,
+});
+
+const WsVideoPrepareMediaRpc = Rpc.make(WS_METHODS.videoPrepareMedia, {
+  payload: VideoMediaInput,
+  error: VideoRequestError,
+});
+
+const WsVideoMoveMediaRpc = Rpc.make(WS_METHODS.videoMoveMedia, {
+  payload: VideoMoveMediaInput,
   error: VideoRequestError,
 });
 
@@ -2778,7 +2795,7 @@ const WsVideoAddMarkRpc = Rpc.make(WS_METHODS.videoAddMark, {
 });
 
 const WsVideoExportRpc = Rpc.make(WS_METHODS.videoExport, {
-  payload: VideoVersionInput,
+  payload: VideoExportInput,
   error: VideoRequestError,
 });
 
@@ -2978,7 +2995,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksSubscribeRpc,
   WsVideoSubscribeRpc,
   WsVideoReadVersionRpc,
-  WsVideoSetupRpc,
+  WsVideoReadMediaRpc,
+  WsVideoPrepareMediaRpc,
+  WsVideoMoveMediaRpc,
   WsVideoImportRpc,
   WsVideoAddMarkRpc,
   WsVideoExportRpc,

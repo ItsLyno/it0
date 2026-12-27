@@ -1,14 +1,18 @@
-import { videoStyleRequest } from "@t3tools/client-runtime/video-stage";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { roughChoices, videoStyleRequest } from "@t3tools/client-runtime/video-stage";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { styleLabel, type StyleCoords, type StyleLabel } from "@t3tools/contracts/video";
 import { T, useGT, useMessages, msg, Var } from "gt-react";
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useState, type KeyboardEvent, type PointerEvent } from "react";
 
-import { useClientSettings } from "../../hooks/useSettings";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useEnvironmentQuery } from "../../state/query";
 import { videoEnvironment } from "../../state/video";
+import { useShownVideoVersion } from "../../videoVersionStore";
 import { Button } from "../ui/button";
+import { HalftoneGlassSquircle } from "../ui/image-generation-loader";
+import { useThreadVideo } from "./useThreadVideo";
+import { VideoOpeningsCard } from "./VideoOpeningsCard";
 
 const COLUMNS = 23;
 const ROWS = 9;
@@ -23,41 +27,81 @@ const LABELS: Readonly<Record<StyleLabel, string>> = {
   Balanced: msg("Balanced"),
 };
 
+const shownVersions = new Map<string, number>();
+
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 
-/** Follows the thread's newest version: opens it in the panel, and offers a restyle once idle. */
+/** Follows the thread's newest version: opens it in the panel and, once idle, offers the next step. */
 export function VideoStyleCard(props: {
   readonly threadRef: ScopedThreadRef;
-  readonly cwd: string;
   readonly idle: boolean;
   readonly canSend: boolean;
   readonly onSend: (text: string) => Promise<void>;
 }) {
-  const { threadRef, cwd } = props;
-  const { data } = useEnvironmentQuery(
-    videoEnvironment.project({ environmentId: threadRef.environmentId, input: { cwd } }),
-  );
+  const { threadRef } = props;
+  const gt = useGT();
+  const video = useThreadVideo(threadRef);
+  const { data } = useEnvironmentQuery(video && videoEnvironment.project(video.target));
   const latest = data?.versions.at(-1);
-  const version = data === null ? null : (latest?.version ?? 0);
-  const opensPanels = useClientSettings((settings) => settings.proactivePanelsEnabled);
-  const seenVersion = useRef<number | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the right panel when the server saves a version
+  const version = latest?.version;
+  const [shown, select] = useShownVideoVersion(threadRef, version ?? 0);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the right panel when the server has a version this window has not shown
   useEffect(() => {
-    const seen = seenVersion.current;
-    seenVersion.current = version;
-    if (seen === null || version === null || version <= seen || !opensPanels) return;
+    const threadKey = scopedThreadKey(threadRef);
+    if (version === undefined || shownVersions.get(threadKey) === version) return;
+    shownVersions.set(threadKey, version);
     useRightPanelStore.getState().open(threadRef, "video");
-  }, [version, opensPanels, threadRef]);
-  if (!latest || !props.idle) return null;
+  }, [version, threadRef]);
+  const hasVideoProject = latest !== undefined || (data?.media.length ?? 0) > 0;
+  if (!props.idle) {
+    if (!hasVideoProject) return null;
+    return (
+      <div className="chat-content-lane">
+        <section
+          role="status"
+          aria-label={latest ? gt`Creating next version` : gt`Creating video`}
+          className="my-3 flex max-w-lg items-center gap-4 rounded-xl border bg-card p-4"
+        >
+          <HalftoneGlassSquircle size="portrait" variant="stage" interactive />
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <h3 className="font-medium text-sm">
+              {latest ? <T>Creating next version…</T> : <T>Creating video…</T>}
+            </h3>
+            <p className="text-muted-foreground text-xs">
+              {latest ? (
+                <T>The updated cut will open in the Video panel once ready.</T>
+              ) : (
+                <T>Your first cut will open in the Video panel once ready.</T>
+              )}
+            </p>
+          </div>
+        </section>
+      </div>
+    );
+  }
+  if (!latest) return null;
   return (
     <div className="chat-content-lane">
-      <StylePad
-        key={latest.version}
-        version={latest.version}
-        start={latest.styleCoords ?? CENTER}
-        canSend={props.canSend}
-        onSend={props.onSend}
-      />
+      {latest.stage === "rough" ? (
+        <VideoOpeningsCard
+          choices={roughChoices(data?.versions ?? [])}
+          shown={shown}
+          canSend={props.canSend}
+          onSelect={(picked) => {
+            select(picked);
+            useRightPanelStore.getState().open(threadRef, "video");
+          }}
+          onSend={props.onSend}
+        />
+      ) : (
+        <StylePad
+          key={latest.version}
+          version={latest.version}
+          start={latest.styleCoords ?? CENTER}
+          canSend={props.canSend}
+          onSend={props.onSend}
+        />
+      )}
     </div>
   );
 }

@@ -4018,11 +4018,10 @@ export default function ChatView(props: ChatViewProps) {
     );
 
   const videoStyleCard =
-    isServerThread && !embedded && activeThreadRef !== null && activeWorkspaceRoot ? (
+    isServerThread && !embedded && activeThreadRef !== null ? (
       <VideoStyleCard
-        key={`${routeThreadKey}:${activeWorkspaceRoot}`}
+        key={routeThreadKey}
         threadRef={activeThreadRef}
-        cwd={activeWorkspaceRoot}
         idle={activeRunningTurnId === null && !hasQueuedTurns}
         canSend={canOperateThread}
         onSend={sendAppMessageStable}

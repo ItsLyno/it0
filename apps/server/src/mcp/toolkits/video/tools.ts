@@ -7,6 +7,8 @@ import {
   VideoMediaKey,
   VideoPause,
   VideoProbe,
+  VideoStage,
+  VideoStory,
   VideoTimelineSpec,
   VideoVersionMeta,
 } from "@t3tools/contracts/video";
@@ -44,19 +46,19 @@ const GuideTool = Tool.make("video_guide", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyInVideoProjects);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ListMediaTool = Tool.make("video_list_media", {
   ...shared,
   description:
-    "List the footage in media/main, media/b-roll, media/copy-this and media/extras, and whether each file is ingested.",
+    "List the footage of this project: media/main, media/b-roll, media/copy-this and media/extras. Clips the user attached in the chat are here too. Files prepare themselves; `failed` ones say why.",
   success: Schema.Struct({ media: Schema.Array(VideoMediaFile) }),
 })
   .annotate(Tool.Title, "List video media")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyInVideoProjects);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const IngestTool = Tool.make("video_ingest", {
   ...shared,
@@ -76,12 +78,12 @@ const IngestTool = Tool.make("video_ingest", {
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyInVideoProjects);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const TranscriptTool = Tool.make("video_get_transcript", {
   ...shared,
   description:
-    "Get the words of an ingested file, one phrase per line as `start-end | word@start word@start`, in source milliseconds, and its pauses over 350 ms.",
+    "Get the words of an ingested file, one phrase per line as `start-end | index:word index:word`, and its pauses over 350 ms, in source milliseconds. Segments, titles and cutaways refer to words by these indices.",
   parameters: Schema.Struct({ mediaKey: VideoMediaKey }),
   success: Schema.Struct({ transcript: Schema.String, pauses: Schema.Array(VideoPause) }),
 })
@@ -89,7 +91,7 @@ const TranscriptTool = Tool.make("video_get_transcript", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyInVideoProjects);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ExtractFramesTool = Tool.make("video_extract_frames", {
   ...shared,
@@ -108,18 +110,19 @@ const ExtractFramesTool = Tool.make("video_extract_frames", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyInVideoProjects);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ListVersionsTool = Tool.make("video_list_versions", {
   ...shared,
-  description: "List the saved versions of the video, oldest first.",
+  description:
+    "List the saved versions of this chat's video, oldest first. Other chats in the project make their own videos.",
   success: Schema.Struct({ versions: Schema.Array(VideoVersionMeta) }),
 })
   .annotate(Tool.Title, "List video versions")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyInVideoProjects);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ReadVersionTool = Tool.make("video_read_version", {
   ...shared,
@@ -139,17 +142,30 @@ const ReadVersionTool = Tool.make("video_read_version", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyInVideoProjects);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const WriteVersionTool = Tool.make("video_write_version", {
   ...shared,
   description:
-    "Save the video as a new version and show it to the user. Fields left out come from the base version. Earlier versions never change. Mistakes in the timeline or code are returned and nothing is saved.",
+    "Save the video as a new version and show it to the user: first a `rough` cut (the story and the hook, in a plain look), then a `final` built on the rough cut the user chose. Fields left out come from the base version. Earlier versions never change. Mistakes in the story, timeline or code are returned and nothing is saved. Read the returned script as someone who has not seen the footage.",
   parameters: Schema.Struct({
     summary: VideoVersionMeta.fields.summary.annotate({
       description: "What changed, in one or two sentences for the user.",
     }),
-    timeline: Schema.optionalKey(VideoTimelineSpec),
+    stage: Schema.optionalKey(
+      VideoStage.annotate({
+        description: "Default: the stage of the base version; `rough` for the first one.",
+      }),
+    ),
+    story: Schema.optionalKey(
+      VideoStory.annotate({ description: "What this cut says and why its opening holds." }),
+    ),
+    timeline: Schema.optionalKey(
+      VideoTimelineSpec.annotate({
+        description:
+          "The whole timeline. Slots and cutaways left out of it are gone from the new version.",
+      }),
+    ),
     look: Schema.optionalKey(Code.annotate({ description: "Look TSX, the whole file." })),
     design: Schema.optionalKey(
       Code.annotate({ description: "Design system TSX, the whole file." }),
@@ -162,27 +178,28 @@ const WriteVersionTool = Tool.make("video_write_version", {
     ),
     dryRun: Schema.optionalKey(
       Schema.Boolean.annotate({
-        description: "Only check the draft and return its finished timeline.",
+        description: "Only check the draft and return its script.",
       }),
     ),
   }),
   success: Schema.Struct({
     version: Schema.NullOr(Version),
     durationMs: Schema.Int,
-    segments: Schema.Array(Schema.String),
-    words: Schema.String,
+    script: Schema.String.annotate({
+      description: "One line per segment as `role id start-end | words`, in output milliseconds.",
+    }),
   }),
 })
   .annotate(Tool.Title, "Save video version")
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyInVideoProjects);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const RenderQcTool = Tool.make("video_render_qc", {
   ...shared,
   description:
-    "Draw four frames of a version (0.5 s, 3 s, 50%, 95%) and return the picture paths. Open every one and check it before you answer the user.",
+    "Draw the first frame of a version, its middle, its end and every title and cutaway, and return the picture paths. Open every one and check it before you answer the user.",
   parameters: Schema.Struct({ version: Version }),
   success: Schema.Struct({ frames: Schema.Array(Schema.String) }),
 })
@@ -190,12 +207,12 @@ const RenderQcTool = Tool.make("video_render_qc", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyInVideoProjects);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ExportTool = Tool.make("video_export_mp4", {
   ...shared,
   description:
-    "Render a version to exports/vN.mp4, only when the user asks for the file. Long videos answer `running`; call again until `done`.",
+    "Render a version to an MP4 in exports/, only when the user asks for the file. Long videos answer `running`; call again until `done`.",
   parameters: Schema.Struct({ version: Version }),
   success: Schema.Union([
     Schema.Struct({ status: Schema.Literal("running") }),
@@ -206,7 +223,7 @@ const ExportTool = Tool.make("video_export_mp4", {
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyInVideoProjects);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 export const VideoToolkit = Toolkit.make(
   GuideTool,

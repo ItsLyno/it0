@@ -1,12 +1,14 @@
 import {
   VIDEO_FPS,
   VIDEO_HEIGHT,
+  VIDEO_MIN_SLOT_MS,
   VIDEO_WIDTH,
   type CompositionTimeline,
   type PlacedCutaway,
   type PlacedSegment,
   type VideoPause,
   type VideoProbe,
+  type VideoSegmentRole,
   type VideoTimelineSpec,
   type VideoTranscript,
   type VideoWord,
@@ -15,6 +17,8 @@ import {
 
 export const PAUSE_MIN_MS = 350;
 const PAUSE_EDGE_MS = 70;
+const WORD_LEAD_MS = 60;
+const WORD_TAIL_MS = 100;
 const FRAME_MS = 1_000 / VIDEO_FPS;
 const NO_ZOOM: VideoZoom = { fromPermille: 1_000, toPermille: 1_000 };
 const FULL_FRAME = { x: 0, y: 0, width: VIDEO_WIDTH, height: VIDEO_HEIGHT };
@@ -22,14 +26,30 @@ const DEFAULT_FRAME = { x: 90, y: 400, width: 900, height: 506 };
 
 type Range = { readonly startMs: number; readonly endMs: number };
 type SpecSegment = VideoTimelineSpec["segments"][number];
+type SpokenSegment = Extract<SpecSegment, { firstWord: number }>;
+type SpecCutaway = NonNullable<VideoTimelineSpec["cutaways"]>[number];
+type SpecSlot = NonNullable<VideoTimelineSpec["slots"]>[number];
+type OverWords = Extract<SpecSlot, { over: unknown }>["over"];
+type Placed<Item> = { readonly item: Item } & Range;
 
 export type VideoSource = {
   readonly probe: VideoProbe;
   readonly transcript: VideoTranscript | null;
 };
 
+/** A segment as the viewer meets it, in output time. */
+export type Shot = Range & {
+  readonly id: string;
+  readonly role: VideoSegmentRole | null;
+  readonly text: string;
+};
+
 export type CompiledTimeline =
-  | { readonly ok: true; readonly timeline: CompositionTimeline }
+  | {
+      readonly ok: true;
+      readonly timeline: CompositionTimeline;
+      readonly shots: ReadonlyArray<Shot>;
+    }
   | { readonly ok: false; readonly issues: ReadonlyArray<string> };
 
 export function compileTimeline(
@@ -40,12 +60,15 @@ export function compileTimeline(
   if (sourceIssues.length > 0) return { ok: false, issues: sourceIssues };
 
   const segments: Array<PlacedSegment> = [];
-  const words: Array<VideoWord> = [];
+  const placedShots: Array<PlacedShot> = [];
   let atMs = 0;
   for (const segment of spec.segments) {
-    const transcript = sources.get(segment.mediaKey)?.transcript ?? null;
-    const ranges = keptRanges(segment, transcript?.pauses ?? []);
+    const source = sources.get(segment.mediaKey);
+    const kept = keptWords(segment, source?.transcript?.words ?? []);
+    const ranges = keptRanges(segment, source);
     const zooms = splitZoom(segment.zoom ?? NO_ZOOM, ranges);
+    const startMs = atMs;
+    const placed: Array<IndexedWord> = [];
     for (const [index, range] of ranges.entries()) {
       segments.push({
         id: index === 0 ? segment.id : `${segment.id}_${index + 1}`,
@@ -56,29 +79,71 @@ export function compileTimeline(
         cropCenterXPermille: segment.cropCenterXPermille ?? 500,
         zoom: zooms[index] ?? NO_ZOOM,
       });
-      words.push(...placeWords(transcript?.words ?? [], range, atMs));
+      placed.push(...placeWords(kept, range, atMs));
       atMs += range.endMs - range.startMs;
     }
+    placedShots.push({ segment, words: placed, startMs, endMs: atMs });
   }
+  const spoken = new Map(
+    placedShots.map((shot, index) => [
+      shot.segment.id,
+      isSpokenOn(shot, placedShots[index + 1]) ? shot.words : endPhrase(shot.words),
+    ]),
+  );
+  const shots = placedShots.map(({ segment: { id, role = null }, startMs, endMs }): Shot => ({
+    id,
+    role,
+    startMs,
+    endMs,
+    text: (spoken.get(id) ?? []).map(({ word }) => word.text).join(" "),
+  }));
 
-  const issues = findOverruns(spec, atMs);
+  const issues: Array<string> = [];
+  const placeAll = <Item extends SpecCutaway | SpecSlot>(
+    kind: string,
+    items: ReadonlyArray<Item>,
+    minMs: number,
+  ) =>
+    items.flatMap((item): Array<Placed<Item>> => {
+      const range = "over" in item ? rangeOver(item.over, spoken, minMs, atMs) : outputRange(item);
+      if (range === null && "over" in item) {
+        const { segment, firstWord, lastWord } = item.over;
+        issues.push(
+          `${kind} ${item.id}: segment ${segment} does not speak words ${firstWord}-${lastWord}`,
+        );
+      }
+      if (range === null) return [];
+      if (range.endMs > atMs) {
+        issues.push(
+          `${kind} ${item.id}: ends at ${range.endMs} ms, after the cut, which lasts ${atMs} ms`,
+        );
+      }
+      return [{ item, ...range }];
+    });
+  const cutaways = placeAll("cutaway", spec.cutaways ?? [], 0);
+  const slots = placeAll("slot", spec.slots ?? [], VIDEO_MIN_SLOT_MS);
+  for (const { item, startMs, endMs } of cutaways) {
+    const issue = "over" in item && footageIssue(item, endMs - startMs, sources);
+    if (issue) issues.push(issue);
+  }
   if (issues.length > 0) return { ok: false, issues };
   return {
     ok: true,
+    shots,
     timeline: {
       fps: VIDEO_FPS,
       width: VIDEO_WIDTH,
       height: VIDEO_HEIGHT,
       durationMs: atMs,
       segments,
-      cutaways: (spec.cutaways ?? []).map(placeCutaway),
-      slots: (spec.slots ?? []).map(({ id, startMs, durationMs, content }) => ({
+      cutaways: cutaways.map(placeCutaway),
+      slots: slots.map(({ item: { id, content }, startMs, endMs }) => ({
         id,
         startMs,
-        endMs: startMs + durationMs,
+        endMs,
         content,
       })),
-      words,
+      words: [...spoken.values()].flat().map(({ word }) => word),
     },
   };
 }
@@ -111,58 +176,146 @@ function findSourceIssues(
     if (seen.has(id)) issues.push(`${kind} ${id}: the id is used twice`);
     seen.add(id);
   };
-  const missing = (key: string) => `${key} is not ingested; call video_ingest first`;
 
-  for (const { id, mediaKey, sourceStartMs, sourceEndMs } of spec.segments) {
+  for (const segment of spec.segments) {
+    const { id, mediaKey } = segment;
     checkId("segment", id);
     const source = sources.get(mediaKey);
-    if (!source) issues.push(`segment ${id}: ${missing(mediaKey)}`);
+    if (!source) issues.push(`segment ${id}: ${notIngested(mediaKey)}`);
     else if (source.probe.kind === "audio")
       issues.push(`segment ${id}: ${mediaKey} has no picture`);
-    else if (sourceEndMs - sourceStartMs < FRAME_MS) {
+    else if ("firstWord" in segment) issues.push(...wordIssues(segment, source));
+    else if (segment.sourceEndMs - segment.sourceStartMs < FRAME_MS) {
       issues.push(`segment ${id}: sourceEndMs must be at least one frame after sourceStartMs`);
-    } else if (source.probe.kind === "video" && sourceEndMs > source.probe.durationMs) {
+    } else if (source.probe.kind === "video" && segment.sourceEndMs > source.probe.durationMs) {
       issues.push(
-        `segment ${id}: ${sourceStartMs}-${sourceEndMs} ms is outside ${mediaKey}, which lasts ${source.probe.durationMs} ms`,
+        `segment ${id}: ${segment.sourceStartMs}-${segment.sourceEndMs} ms is outside ${mediaKey}, which lasts ${source.probe.durationMs} ms`,
       );
     }
   }
-  for (const { id, mediaKey, sourceStartMs = 0, durationMs } of spec.cutaways ?? []) {
-    checkId("cutaway", id);
-    const source = sources.get(mediaKey);
-    if (!source) issues.push(`cutaway ${id}: ${missing(mediaKey)}`);
-    else if (source.probe.kind === "audio")
-      issues.push(`cutaway ${id}: ${mediaKey} has no picture`);
-    else if (
-      source.probe.kind === "video" &&
-      sourceStartMs + durationMs > source.probe.durationMs
-    ) {
-      const left = Math.max(0, source.probe.durationMs - sourceStartMs);
-      issues.push(
-        `cutaway ${id}: ${mediaKey} has ${left} ms of footage from ${sourceStartMs} ms, not ${durationMs}`,
-      );
-    }
+  for (const cutaway of spec.cutaways ?? []) {
+    checkId("cutaway", cutaway.id);
+    const issue = footageIssue(cutaway, "over" in cutaway ? 0 : cutaway.durationMs, sources);
+    if (issue) issues.push(issue);
   }
   for (const { id } of spec.slots ?? []) checkId("slot", id);
   return issues;
 }
 
-function findOverruns(spec: VideoTimelineSpec, durationMs: number): Array<string> {
-  const placed = [
-    ...(spec.cutaways ?? []).map((cutaway) => ({ kind: "cutaway", ...cutaway })),
-    ...(spec.slots ?? []).map((slot) => ({ kind: "slot", ...slot })),
-  ];
-  return placed
-    .filter((item) => item.startMs + item.durationMs > durationMs)
-    .map(
-      (item) =>
-        `${item.kind} ${item.id}: ends at ${item.startMs + item.durationMs} ms, after the cut, which lasts ${durationMs} ms`,
-    );
+const notIngested = (key: string) => `${key} is not ingested; call video_ingest first`;
+
+function wordIssues(segment: SpokenSegment, { transcript }: VideoSource): Array<string> {
+  const { id, mediaKey, firstWord, lastWord } = segment;
+  const words = transcript?.words ?? [];
+  if (words.length === 0) {
+    return [`segment ${id}: ${mediaKey} has no speech; use sourceStartMs and sourceEndMs`];
+  }
+  if (firstWord > lastWord || lastWord >= words.length) {
+    return [
+      `segment ${id}: words ${firstWord}-${lastWord} are not in ${mediaKey}, which has words 0-${words.length - 1}`,
+    ];
+  }
+  return keptWords(segment, words).length === 0 ? [`segment ${id}: every word is cut`] : [];
 }
 
-function keptRanges(segment: SpecSegment, pauses: ReadonlyArray<VideoPause>): Array<Range> {
-  const whole = { startMs: segment.sourceStartMs, endMs: segment.sourceEndMs };
-  if (segment.keepPauses) return [whole];
+function footageIssue(
+  { id, mediaKey, sourceStartMs = 0 }: SpecCutaway,
+  durationMs: number,
+  sources: ReadonlyMap<string, VideoSource>,
+): string | null {
+  const source = sources.get(mediaKey);
+  if (!source) return `cutaway ${id}: ${notIngested(mediaKey)}`;
+  if (source.probe.kind === "audio") return `cutaway ${id}: ${mediaKey} has no picture`;
+  const left = Math.max(0, source.probe.durationMs - sourceStartMs);
+  if (source.probe.kind === "image" || durationMs <= left) return null;
+  return `cutaway ${id}: ${mediaKey} has ${left} ms of footage from ${sourceStartMs} ms, not ${durationMs}`;
+}
+
+const outputRange = ({ startMs, durationMs }: { startMs: number; durationMs: number }): Range => ({
+  startMs,
+  endMs: startMs + durationMs,
+});
+
+function rangeOver(
+  { segment, firstWord, lastWord }: OverWords,
+  spoken: ReadonlyMap<string, ReadonlyArray<IndexedWord>>,
+  minMs: number,
+  limitMs: number,
+): Range | null {
+  const over = (spoken.get(segment) ?? []).filter(
+    ({ index }) => index >= firstWord && index <= lastWord,
+  );
+  const first = over[0]?.word;
+  const last = over.at(-1)?.word;
+  if (!first || !last) return null;
+  const endMs = Math.min(limitMs, Math.max(last.endMs, first.startMs + minMs));
+  return { startMs: Math.max(0, Math.min(first.startMs, endMs - minMs)), endMs };
+}
+
+type IndexedWord = { readonly index: number; readonly word: VideoWord };
+type PlacedShot = Range & {
+  readonly segment: SpecSegment;
+  readonly words: ReadonlyArray<IndexedWord>;
+};
+
+const isSpokenOn = (shot: PlacedShot, next: PlacedShot | undefined) =>
+  next?.segment.mediaKey === shot.segment.mediaKey &&
+  next.words[0]?.index === (shot.words.at(-1)?.index ?? Number.NaN) + 1;
+
+/** Captions break pages at a full stop, so a phrase cut short needs one. */
+function endPhrase(words: ReadonlyArray<IndexedWord>): ReadonlyArray<IndexedWord> {
+  const last = words.at(-1);
+  if (!last || /[.!?…]$/u.test(last.word.text)) return words;
+  const text = `${last.word.text.replace(/[,;:–—-]+$/u, "")}.`;
+  return [...words.slice(0, -1), { ...last, word: { ...last.word, text } }];
+}
+
+function keptWords(segment: SpecSegment, words: ReadonlyArray<VideoWord>): Array<IndexedWord> {
+  const all = words.map((word, index) => ({ index, word }));
+  if (!("firstWord" in segment)) return all;
+  const cut = new Set(segment.cutWords);
+  return all.filter(
+    ({ index }) => index >= segment.firstWord && index <= segment.lastWord && !cut.has(index),
+  );
+}
+
+/** Edges sit between words, so two segments that split a sentence still join. */
+function spokenRanges(segment: SpokenSegment, { probe, transcript }: VideoSource): Array<Range> {
+  const words = transcript?.words ?? [];
+  const middleBefore = (index: number) => {
+    const word = words[index];
+    return ((words[index - 1]?.endMs ?? 0) + (word?.startMs ?? probe.durationMs)) / 2;
+  };
+  const headOf = ({ index, word }: IndexedWord) =>
+    Math.round(Math.max(index === 0 ? 0 : middleBefore(index), word.startMs - WORD_LEAD_MS));
+  const tailOf = ({ index, word }: IndexedWord) =>
+    Math.round(
+      Math.min(
+        index === words.length - 1 ? probe.durationMs : middleBefore(index + 1),
+        word.endMs + WORD_TAIL_MS,
+      ),
+    );
+  const runs: Array<{ readonly first: IndexedWord; last: IndexedWord }> = [];
+  for (const kept of keptWords(segment, words)) {
+    const run = runs.at(-1);
+    if (run && run.last.index === kept.index - 1) run.last = kept;
+    else runs.push({ first: kept, last: kept });
+  }
+  return runs.map(({ first, last }) => ({ startMs: headOf(first), endMs: tailOf(last) }));
+}
+
+function keptRanges(segment: SpecSegment, source: VideoSource | undefined): Array<Range> {
+  const wholes =
+    "firstWord" in segment
+      ? source
+        ? spokenRanges(segment, source)
+        : []
+      : [{ startMs: segment.sourceStartMs, endMs: segment.sourceEndMs }];
+  if (segment.keepPauses) return wholes;
+  return wholes.flatMap((whole) => withoutPauses(whole, source?.transcript?.pauses ?? []));
+}
+
+function withoutPauses(whole: Range, pauses: ReadonlyArray<VideoPause>): Array<Range> {
   const ranges: Array<Range> = [];
   let from = whole.startMs;
   for (const pause of pauses) {
@@ -190,29 +343,36 @@ function splitZoom(zoom: VideoZoom, ranges: ReadonlyArray<Range>): Array<VideoZo
   });
 }
 
-function placeWords(words: ReadonlyArray<VideoWord>, range: Range, atMs: number) {
+function placeWords(
+  words: ReadonlyArray<IndexedWord>,
+  range: Range,
+  atMs: number,
+): Array<IndexedWord> {
   return words
-    .filter((word) => {
+    .filter(({ word }) => {
       const middle = (word.startMs + word.endMs) / 2;
       return middle >= range.startMs && middle < range.endMs;
     })
-    .map((word) => ({
-      text: word.text,
-      startMs: atMs + Math.max(word.startMs, range.startMs) - range.startMs,
-      endMs: atMs + Math.min(word.endMs, range.endMs) - range.startMs,
+    .map(({ index, word }) => ({
+      index,
+      word: {
+        text: word.text,
+        startMs: atMs + Math.max(word.startMs, range.startMs) - range.startMs,
+        endMs: atMs + Math.min(word.endMs, range.endMs) - range.startMs,
+      },
     }));
 }
 
-function placeCutaway(cutaway: NonNullable<VideoTimelineSpec["cutaways"]>[number]): PlacedCutaway {
-  const { id, mediaKey, layout, startMs, durationMs } = cutaway;
+function placeCutaway({ item, startMs, endMs }: Placed<SpecCutaway>): PlacedCutaway {
+  const { id, mediaKey, layout } = item;
   return {
     id,
     mediaKey,
     layout,
-    sourceStartMs: cutaway.sourceStartMs ?? 0,
+    sourceStartMs: item.sourceStartMs ?? 0,
     startMs,
-    endMs: startMs + durationMs,
-    rect: cutaway.rect ?? (layout === "fullscreen" ? FULL_FRAME : DEFAULT_FRAME),
-    zoom: cutaway.zoom ?? NO_ZOOM,
+    endMs,
+    rect: item.rect ?? (layout === "fullscreen" ? FULL_FRAME : DEFAULT_FRAME),
+    zoom: item.zoom ?? NO_ZOOM,
   };
 }

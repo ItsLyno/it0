@@ -152,6 +152,7 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as Ffmpeg from "./video/Ffmpeg.ts";
 import { layerVideoRoutes } from "./video/videoHttp.ts";
+import * as VideoAttachments from "./video/VideoAttachments.ts";
 import * as VideoMedia from "./video/VideoMedia.ts";
 import * as VideoRenderer from "./video/VideoRenderer.ts";
 import * as VideoStudio from "./video/VideoStudio.ts";
@@ -840,6 +841,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
   layerThreadPullRequestWorker,
   KeepAwake.layer,
+  VideoAttachments.layer,
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {

@@ -143,3 +143,84 @@ it("the spoken word at a moment is the last one that has started", () => {
   expect(outputWordAt(words, 1_200)).toBe("трёх");
   expect(outputWordAt(words, 50)).toBeNull();
 });
+
+const spoken = { id: "a", mediaKey: "media/main/take.mp4" };
+
+it("a segment cut by words keeps them whole and closes the gap a dropped word leaves", () => {
+  const timeline = compiled({
+    segments: [{ ...spoken, firstWord: 0, lastWord: 3, cutWords: [2] }],
+  });
+
+  expect(timeline.words.map(({ text }) => text)).toEqual(["Мы", "потеряли", "клиентов."]);
+  expect(timeline.segments).toMatchObject([
+    { id: "a", sourceStartMs: 40, sourceEndMs: 1_070 },
+    { id: "a_2", sourceStartMs: 3_425, sourceEndMs: 4_100 },
+  ]);
+});
+
+it("words that follow each other in the take still join when two segments split them", () => {
+  const timeline = compiled({
+    segments: [
+      { ...spoken, firstWord: 0, lastWord: 0 },
+      { ...spoken, id: "b", firstWord: 1, lastWord: 1 },
+    ],
+  });
+
+  expect(timeline.segments).toMatchObject([{ sourceEndMs: 425 }, { sourceStartMs: 425 }]);
+});
+
+it("a title and a cutaway stay on their words when the opening changes", () => {
+  const over = { segment: "a", firstWord: 2, lastWord: 3 };
+  const spec = {
+    cutaways: [{ id: "c", mediaKey: "media/b-roll/screen.mp4", layout: "fullscreen", over }],
+    slots: [{ id: "t", content: { kind: "title", text: "Три клиента" }, over }],
+  } as const;
+  const body = { ...spoken, firstWord: 0, lastWord: 3 };
+  const alone = compiled({ ...spec, segments: [body] });
+  const opened = compiled({
+    ...spec,
+    segments: [{ ...spoken, id: "hook", firstWord: 3, lastWord: 3 }, body],
+  });
+
+  const wordAt = ({ words }: typeof alone, startMs: number) =>
+    words.find((word) => word.startMs === startMs)?.text;
+  for (const timeline of [alone, opened]) {
+    expect(wordAt(timeline, timeline.cutaways[0]?.startMs ?? -1)).toBe("трёх");
+  }
+  const title = opened.slots[0];
+  expect((title?.endMs ?? 0) - (title?.startMs ?? 0)).toBe(2_000);
+  expect(title?.endMs).toBeLessThanOrEqual(opened.durationMs);
+});
+
+it("words that are not there are refused by name", () => {
+  expect(
+    issues({
+      segments: [{ ...spoken, firstWord: 2, lastWord: 9 }],
+    }),
+  ).toEqual(["segment a: words 2-9 are not in media/main/take.mp4, which has words 0-3"]);
+  expect(
+    issues({
+      segments: [{ ...spoken, firstWord: 0, lastWord: 1 }],
+      slots: [
+        {
+          id: "t",
+          content: { kind: "title", text: "Hi" },
+          over: { segment: "a", firstWord: 2, lastWord: 3 },
+        },
+      ],
+    }),
+  ).toEqual(["slot t: segment a does not speak words 2-3"]);
+});
+
+it("a phrase ends where the cut leaves it, so captions never run into the next segment", () => {
+  const texts = (first: { lastWord: number }, secondWord: number) =>
+    compiled({
+      segments: [
+        { ...spoken, firstWord: 0, ...first },
+        { ...spoken, id: "b", firstWord: secondWord, lastWord: 3 },
+      ],
+    }).words.map(({ text }) => text);
+
+  expect(texts({ lastWord: 1 }, 3)).toEqual(["Мы", "потеряли.", "клиентов."]);
+  expect(texts({ lastWord: 1 }, 2)).toEqual(["Мы", "потеряли", "трёх", "клиентов."]);
+});

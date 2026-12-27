@@ -1,8 +1,8 @@
-import type { VideoMark } from "@t3tools/contracts/video";
+import type { VideoMark, VideoStage, VideoVersionMeta } from "@t3tools/contracts/video";
 import { expect, it } from "vite-plus/test";
 
 import { parseVideoMarkUrl, videoMarkUrl } from "./videoMarks.ts";
-import { filmstripTiles } from "./videoStage.ts";
+import { filmstripTiles, roughChoices } from "./videoStage.ts";
 
 const base = { id: "m1", version: 2, timeMs: 3_200, note: "", spokenWord: "потом" };
 const marks: ReadonlyArray<VideoMark> = [
@@ -64,4 +64,28 @@ it("the filmstrip shows what the cut plays: segments under fullscreen cutaways",
     { mediaKey: "media/main/a.mp4", column: 1, row: 0 },
     { mediaKey: "media/b-roll/b.mp4", column: 3, row: 0 },
   ]);
+});
+
+it("the openings on offer are the rough cuts since the last final, each at its newest", () => {
+  const saved = (version: number, stage: VideoStage, hookLine: string): VideoVersionMeta => ({
+    version,
+    stage,
+    story: { idea: "i", hookKind: "question", hookScore: 5, hookReason: "r", hookLine },
+    parentVersion: null,
+    lookSha: "",
+    designSha: "",
+    styleCoords: null,
+    createdAt: "2026-12-27T00:00:00.000Z",
+    summary: "",
+  });
+  const versions = [
+    saved(1, "rough", "Old"),
+    saved(2, "final", "Old"),
+    saved(3, "rough", "Why?"),
+    saved(4, "rough", "Three clients gone."),
+    saved(5, "rough", "Why?"),
+  ];
+
+  expect(roughChoices(versions).map(({ version }) => version)).toEqual([4, 5]);
+  expect(roughChoices(versions.slice(0, 2))).toEqual([]);
 });

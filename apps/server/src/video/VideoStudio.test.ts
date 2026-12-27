@@ -1,11 +1,20 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import type { VideoMark, VideoProbe, VideoTimelineSpec } from "@t3tools/contracts/video";
+import {
+  VIDEO_MEDIA_FOLDERS,
+  VideoError,
+  type VideoMark,
+  type VideoMediaFile,
+  type VideoProbe,
+  type VideoStory,
+  type VideoTimelineSpec,
+} from "@t3tools/contracts/video";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 
 import * as VideoMedia from "./VideoMedia.ts";
 import * as VideoRenderer from "./VideoRenderer.ts";
@@ -34,34 +43,78 @@ const take = (root: string): VideoMedia.IngestedMedia => ({
   },
 });
 
-const layerMedia = Layer.succeed(VideoMedia.VideoMedia, {
-  list: () => Effect.succeed([]),
-  find: (root: string, key: string) =>
-    Effect.succeed(key === "media/main/take.mp4" ? Option.some(take(root)) : Option.none()),
-  ingest: (root: string) => Effect.succeed(take(root)),
-  extractFrame: () => Effect.void,
-  cutClip: () => Effect.void,
-});
+const layerMedia = Layer.effect(
+  VideoMedia.VideoMedia,
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const prepared = new Set<string>();
+    const failed = new VideoError({ code: "failed", message: "Not a video." });
+    return VideoMedia.VideoMedia.of({
+      list: (root) =>
+        Effect.forEach(VIDEO_MEDIA_FOLDERS, (folder) =>
+          fileSystem.readDirectory(`${root}/media/${folder}`).pipe(
+            Effect.orElseSucceed(() => []),
+            Effect.map((names) =>
+              names.map((name) => {
+                const mediaKey = `media/${folder}/${name}`;
+                const isPrepared = prepared.has(`${root}/${mediaKey}`);
+                return {
+                  mediaKey,
+                  folder,
+                  sizeBytes: 1,
+                  probe: isPrepared ? probe : null,
+                  isPrepared,
+                };
+              }),
+            ),
+          ),
+        ).pipe(Effect.map((files) => files.flat())),
+      find: (root, key) =>
+        Effect.succeed(key === "media/main/take.mp4" ? Option.some(take(root)) : Option.none()),
+      ingest: (root, key) =>
+        key.includes("broken")
+          ? Effect.fail(failed)
+          : Effect.sync(() => {
+              prepared.add(`${root}/${key}`);
+              return take(root);
+            }),
+      extractFrame: () => Effect.void,
+      cutClip: () => Effect.void,
+    });
+  }),
+);
 const layerRenderer = Layer.effect(
   VideoRenderer.VideoRenderer,
   Effect.gen(function* () {
     const directory = (yield* VideoRenderer.runtimeDirectory) ?? "";
+    const fileSystem = yield* FileSystem.FileSystem;
     return VideoRenderer.VideoRenderer.of({
       runtime: Effect.succeed(directory),
       renderStills: () => Effect.void,
-      renderVideo: () => Effect.void,
+      renderVideo: (_version, target) =>
+        fileSystem.writeFileString(target, "video").pipe(Effect.orDie),
     });
   }),
 );
 const layerStudio = VideoStudio.layer.pipe(
-  Layer.provide(layerMedia),
-  Layer.provide(layerRenderer),
+  Layer.provide(Layer.merge(layerMedia, layerRenderer)),
   Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
 );
 
+const mediaKey = "media/main/take.mp4";
 const spec: VideoTimelineSpec = {
-  segments: [{ id: "s1", mediaKey: "media/main/take.mp4", sourceStartMs: 0, sourceEndMs: 5_000 }],
+  segments: [
+    { id: "s1", mediaKey, role: "hook", firstWord: 0, lastWord: 0 },
+    { id: "s2", mediaKey, role: "payoff", sourceStartMs: 2_000, sourceEndMs: 5_000 },
+  ],
 };
+const story: VideoStory = {
+  idea: "Приветствие",
+  hookKind: "question",
+  hookScore: 4,
+  hookReason: "Слабое начало",
+};
+const rough = { story, spec };
 const mark: VideoMark = {
   id: "m1",
   version: 1,
@@ -76,42 +129,107 @@ const mark: VideoMark = {
 const inProject = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-video-studio-" });
-  return { root, studio: yield* VideoStudio.VideoStudio };
+  const video = (videoId: string) => ({ root, videoId });
+  const addFile = Effect.fn(function* (mediaKey: string) {
+    yield* fileSystem.makeDirectory(`${root}/${mediaKey.slice(0, mediaKey.lastIndexOf("/"))}`, {
+      recursive: true,
+    });
+    yield* fileSystem.writeFileString(`${root}/${mediaKey}`, mediaKey);
+  });
+  return { root, video, addFile, fileSystem, studio: yield* VideoStudio.VideoStudio };
 });
+
+const mediaOnceSettled = (studio: VideoStudio.VideoStudio["Service"], root: string) =>
+  studio.subscribe({ root, videoId: "a" }).pipe(
+    Stream.map(({ media }) => media),
+    Stream.filter((media) => media.every(({ status }) => status !== "preparing")),
+    Stream.runHead,
+    Effect.map(Option.getOrElse((): ReadonlyArray<VideoMediaFile> => [])),
+  );
 
 it.layer(layerStudio)("VideoStudio", (it) => {
   it.effect("a new version answers its marks and leaves the earlier one as it was", () =>
     Effect.gen(function* () {
-      const { root, studio } = yield* inProject;
-      yield* studio.writeVersion(root, {
+      const { video, studio } = yield* inProject;
+      yield* studio.writeVersion(video("a"), {
         summary: "first",
-        spec,
+        ...rough,
         styleCoords: { pace: 0.9, effects: 0.9 },
       });
-      const first = yield* studio.readVersion(root, 1);
-      const added = yield* studio.addMark(root, mark);
+      const first = yield* studio.readVersion(video("a"), 1);
+      const added = yield* studio.addMark(video("a"), mark);
 
-      const second = yield* studio.writeVersion(root, {
+      const second = yield* studio.writeVersion(video("a"), {
         summary: "bigger",
+        stage: "final",
         designPreset: "editorial",
         markIds: ["m1"],
       });
 
-      expect(added.mark.spokenWord).toBe("Привет");
+      expect(added.mark.spokenWord).toBe("Привет.");
       expect(second.meta).toMatchObject({
         version: 2,
         parentVersion: 1,
         styleCoords: { pace: 0.9, effects: 0.9 },
       });
-      expect(yield* studio.readVersion(root, 1)).toEqual(first);
-      expect(yield* studio.readVersion(root, 2)).toMatchObject({
+      expect(yield* studio.readVersion(video("a"), 1)).toEqual(first);
+      expect(yield* studio.readVersion(video("a"), 2)).toMatchObject({
         spec,
         look: first.look,
         marks: [{ id: "m1", note: "bigger" }],
       });
-      expect((yield* studio.project(root)).versions.map(({ version }) => version)).toEqual([1, 2]);
+      expect((yield* studio.project(video("a"))).versions.map(({ version }) => version)).toEqual([
+        1, 2,
+      ]);
     }).pipe(Effect.scoped),
   );
+
+  it.effect("a final grows out of a rough cut and keeps its story", () =>
+    Effect.gen(function* () {
+      const { video, studio } = yield* inProject;
+      const place = video("a");
+
+      const early = yield* Effect.flip(
+        studio.writeVersion(place, { summary: "", stage: "final", ...rough }),
+      );
+      const untold = yield* Effect.flip(studio.writeVersion(place, { summary: "", spec }));
+      const first = yield* studio.writeVersion(place, { summary: "", ...rough });
+      const dressed = yield* Effect.flip(
+        studio.writeVersion(place, { summary: "", designPreset: "editorial" }),
+      );
+      const final = yield* studio.writeVersion(place, { summary: "", stage: "final" });
+
+      expect(early.message).toBe("Start with a rough cut; the final is built on one.");
+      expect(untold.message).toBe("A rough cut needs its story.");
+      expect(dressed.message).toBe("A rough cut keeps the plain look; restyle it in the final.");
+      expect(first.meta).toMatchObject({ stage: "rough", story: { hookLine: "Привет." } });
+      expect(final.meta).toMatchObject({ stage: "final", story: first.meta.story });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a version saved before rough cuts existed still opens and takes edits", () =>
+    Effect.gen(function* () {
+      const { root, video, studio, fileSystem } = yield* inProject;
+      const place = video("a");
+      yield* studio.writeVersion(place, { summary: "old", ...rough });
+      const file = `${root}/.studio/videos/a/versions/v1/meta.json`;
+      const { stage: _, story: __, ...old } = JSON.parse(yield* fileSystem.readFileString(file));
+      yield* fileSystem.writeFileString(file, JSON.stringify(old));
+
+      const edited = yield* studio.writeVersion(place, { summary: "", designPreset: "editorial" });
+
+      expect(edited.meta).toMatchObject({ version: 2, stage: "final", story: null });
+    }).pipe(Effect.scoped),
+  );
+
+  it("the check draws the cover and everything put over the picture", () => {
+    const shown = { id: "t", startMs: 1_000, endMs: 3_000 };
+    const slots = [{ ...shown, content: { kind: "title", text: "Hi" } }] as const;
+
+    expect(VideoStudio.qcTimes({ durationMs: 10_000, slots, cutaways: [] })).toEqual([
+      0, 2_000, 5_000, 9_500,
+    ]);
+  });
 
   it.effect("the guide gives an agent the workflow and both code references", () =>
     Effect.gen(function* () {
@@ -125,17 +243,18 @@ it.layer(layerStudio)("VideoStudio", (it) => {
 
   it.effect("a draft with a mistake is refused with its reason and saves nothing", () =>
     Effect.gen(function* () {
-      const { root, studio } = yield* inProject;
+      const { video, studio } = yield* inProject;
 
+      yield* studio.writeVersion(video("a"), { summary: "", ...rough });
       const badLook = yield* Effect.flip(
-        studio.writeVersion(root, {
+        studio.writeVersion(video("a"), {
           summary: "",
-          spec,
+          stage: "final",
           look: "export default function Look() { return fetch('x'); }",
         }),
       );
       const badTimeline = yield* Effect.flip(
-        studio.writeVersion(root, {
+        studio.writeVersion(video("a"), {
           summary: "",
           spec: { segments: [{ ...spec.segments[0]!, mediaKey: "media/main/gone.mp4" }] },
         }),
@@ -143,7 +262,75 @@ it.layer(layerStudio)("VideoStudio", (it) => {
 
       expect(badLook.message).toMatch(/^look: line 1: looks have no network/);
       expect(badTimeline.message).toContain("media/main/gone.mp4 is not ingested");
-      expect((yield* studio.project(root)).versions).toEqual([]);
+      expect((yield* studio.project(video("a"))).versions).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("two chats in one project keep their own versions and exported files", () =>
+    Effect.gen(function* () {
+      const { root, video, studio, fileSystem } = yield* inProject;
+      yield* studio.writeVersion(video("a"), { summary: "a1", ...rough });
+      yield* studio.writeVersion(video("a"), { summary: "a2" });
+      const other = yield* studio.writeVersion(video("thread:b"), { summary: "b1", ...rough });
+
+      const first = yield* studio.exportVersion(video("a"), 1, "Launch: teaser");
+      const second = yield* studio.exportVersion(video("thread:b"), 1, "Launch: teaser");
+
+      expect(other.meta).toMatchObject({ version: 1, parentVersion: null });
+      expect((yield* studio.project(video("a"))).versions).toHaveLength(2);
+      expect(first).toBe("exports/Launch teaser v1.mp4");
+      expect(second).toBe("exports/Launch teaser v1 2.mp4");
+      expect(yield* fileSystem.exists(`${root}/${second}`)).toBe(true);
+      expect((yield* studio.project(video("thread:b"))).exports).toEqual([
+        { version: 1, status: "done", path: second },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("footage in the folder prepares itself, and a file that cannot says why", () =>
+    Effect.gen(function* () {
+      const { root, studio, addFile } = yield* inProject;
+      yield* addFile("media/main/take.mp4");
+      yield* addFile("media/b-roll/broken.mp4");
+
+      const media = yield* mediaOnceSettled(studio, root);
+
+      expect(media).toMatchObject([
+        { mediaKey: "media/main/take.mp4", status: "ready", problem: null },
+        { mediaKey: "media/b-roll/broken.mp4", status: "failed", problem: "Not a video." },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a clip attached in the chat joins the footage once", () =>
+    Effect.gen(function* () {
+      const { root, studio, addFile, fileSystem } = yield* inProject;
+      yield* addFile("sent.mov");
+      const clip = { file: `${root}/sent.mov`, name: "IMG_1.MOV", mimeType: "video/quicktime" };
+
+      yield* studio.adopt(root, clip);
+      yield* studio.adopt(root, clip);
+      yield* studio.adopt(root, { ...clip, name: "notes.pdf", mimeType: "application/pdf" });
+
+      expect(yield* fileSystem.readDirectory(`${root}/media/main`)).toEqual(["IMG_1.MOV"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("footage moves between folders until a saved version plays it", () =>
+    Effect.gen(function* () {
+      const { root, video, studio, addFile, fileSystem } = yield* inProject;
+      yield* addFile("media/main/take.mp4");
+      yield* addFile("media/main/desk.mp4");
+      yield* studio.writeVersion(video("a"), { summary: "", ...rough });
+
+      yield* studio.moveMedia(root, "media/main/desk.mp4", "b-roll");
+      yield* studio.moveMedia(root, "media/b-roll/desk.mp4", null);
+      const refused = yield* Effect.flip(studio.moveMedia(root, "media/main/take.mp4", null));
+
+      expect(yield* fileSystem.readDirectory(`${root}/media/b-roll`)).toEqual([]);
+      expect(yield* fileSystem.exists(`${root}/.studio/trash/desk.mp4`)).toBe(true);
+      expect(refused.message).toBe("A saved version uses take.mp4, so it stays where it is.");
+      expect(yield* fileSystem.exists(`${root}/media/main/take.mp4`)).toBe(true);
     }).pipe(Effect.scoped),
   );
 });

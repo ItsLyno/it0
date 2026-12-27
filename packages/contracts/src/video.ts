@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
@@ -5,7 +6,7 @@ import { IsoDateTime, NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from 
 export const VIDEO_FPS = 30;
 export const VIDEO_WIDTH = 1080;
 export const VIDEO_HEIGHT = 1920;
-const VIDEO_MIN_SLOT_MS = 2_000;
+export const VIDEO_MIN_SLOT_MS = 2_000;
 export const VIDEO_MEDIA_FOLDERS = ["main", "b-roll", "copy-this", "extras"] as const;
 
 export const VideoMediaFolder = Schema.Literals(VIDEO_MEDIA_FOLDERS);
@@ -75,6 +76,50 @@ export const VideoSlotContent = Schema.Union([
 ]);
 export type VideoSlotContent = typeof VideoSlotContent.Type;
 
+export const VideoSegmentRole = Schema.Literals(["hook", "body", "payoff"]);
+export type VideoSegmentRole = typeof VideoSegmentRole.Type;
+
+const WordIndex = NonNegativeInt.annotate({ description: "Index in the file's transcript." });
+const segmentFields = {
+  id: Id,
+  mediaKey: VideoMediaKey,
+  role: Schema.optionalKey(
+    VideoSegmentRole.annotate({
+      description: "What the segment does in the story: hook first, then body, payoff last.",
+    }),
+  ),
+  cropCenterXPermille: Schema.optionalKey(
+    Permille.annotate({ description: "Horizontal centre of the 9:16 crop. Default 500." }),
+  ),
+  zoom: Schema.optionalKey(VideoZoom),
+  keepPauses: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description: "Pauses over 350 ms are cut down to 140 ms unless this is true.",
+    }),
+  ),
+};
+const SpokenSegment = Schema.Struct({
+  ...segmentFields,
+  firstWord: WordIndex,
+  lastWord: WordIndex,
+  cutWords: Schema.optionalKey(
+    Schema.Array(NonNegativeInt).annotate({
+      description: "Words inside the segment to drop: fillers, false starts, repeats.",
+    }),
+  ),
+}).annotate({ description: "A run of spoken words, both ends included." });
+const SilentSegment = Schema.Struct({
+  ...segmentFields,
+  sourceStartMs: NonNegativeInt,
+  sourceEndMs: PositiveInt,
+}).annotate({ description: "A stretch of footage without speech." });
+
+const OverWords = Schema.Struct({
+  segment: Id,
+  firstWord: WordIndex,
+  lastWord: WordIndex,
+}).annotate({ description: "Shown while the segment speaks these words." });
+
 const CutawayLayout = Schema.Literals(["fullscreen", "frame"]);
 const Rect = Schema.Struct({
   x: NonNegativeInt,
@@ -83,46 +128,40 @@ const Rect = Schema.Struct({
   height: PositiveInt,
 }).annotate({ description: "Output pixels in the 1080x1920 frame." });
 
+const cutawayFields = {
+  id: Id,
+  mediaKey: VideoMediaKey,
+  sourceStartMs: Schema.optionalKey(NonNegativeInt),
+  layout: CutawayLayout,
+  rect: Schema.optionalKey(Rect),
+  zoom: Schema.optionalKey(VideoZoom),
+};
+const slotFields = { id: Id, content: VideoSlotContent };
+const OutputTime = NonNegativeInt.annotate({ description: "Output time." });
+
 export const VideoTimelineSpec = Schema.Struct({
-  segments: Schema.Array(
-    Schema.Struct({
-      id: Id,
-      mediaKey: VideoMediaKey,
-      sourceStartMs: NonNegativeInt,
-      sourceEndMs: PositiveInt,
-      cropCenterXPermille: Schema.optionalKey(
-        Permille.annotate({ description: "Horizontal centre of the 9:16 crop. Default 500." }),
-      ),
-      zoom: Schema.optionalKey(VideoZoom),
-      keepPauses: Schema.optionalKey(
-        Schema.Boolean.annotate({
-          description: "Pauses over 350 ms are cut down to 140 ms unless this is true.",
-        }),
-      ),
-    }),
-  ).check(Schema.isMinLength(1), Schema.isMaxLength(400)),
+  segments: Schema.Array(Schema.Union([SpokenSegment, SilentSegment])).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(400),
+  ),
   cutaways: Schema.optionalKey(
     Schema.Array(
-      Schema.Struct({
-        id: Id,
-        mediaKey: VideoMediaKey,
-        sourceStartMs: Schema.optionalKey(NonNegativeInt),
-        startMs: NonNegativeInt.annotate({ description: "Output time." }),
-        durationMs: PositiveInt,
-        layout: CutawayLayout,
-        rect: Schema.optionalKey(Rect),
-        zoom: Schema.optionalKey(VideoZoom),
-      }),
+      Schema.Union([
+        Schema.Struct({ ...cutawayFields, over: OverWords }),
+        Schema.Struct({ ...cutawayFields, startMs: OutputTime, durationMs: PositiveInt }),
+      ]),
     ).check(Schema.isMaxLength(200)),
   ),
   slots: Schema.optionalKey(
     Schema.Array(
-      Schema.Struct({
-        id: Id,
-        startMs: NonNegativeInt.annotate({ description: "Output time." }),
-        durationMs: PositiveInt.check(Schema.isGreaterThanOrEqualTo(VIDEO_MIN_SLOT_MS)),
-        content: VideoSlotContent,
-      }),
+      Schema.Union([
+        Schema.Struct({ ...slotFields, over: OverWords }),
+        Schema.Struct({
+          ...slotFields,
+          startMs: OutputTime,
+          durationMs: PositiveInt.check(Schema.isGreaterThanOrEqualTo(VIDEO_MIN_SLOT_MS)),
+        }),
+      ]),
     ).check(Schema.isMaxLength(200)),
   ),
 });
@@ -205,9 +244,42 @@ export const VideoMark = Schema.Union([
 ]);
 export type VideoMark = typeof VideoMark.Type;
 
+/** A rough cut settles the story and the hook; the final dresses it. */
+export const VideoStage = Schema.Literals(["rough", "final"]);
+export type VideoStage = typeof VideoStage.Type;
+
+export const VideoHookKind = Schema.Literals([
+  "question",
+  "provocation",
+  "teaser",
+  "context_headline",
+]);
+export type VideoHookKind = typeof VideoHookKind.Type;
+
+const StoryText = TrimmedNonEmptyString.check(Schema.isMaxLength(500));
+
+export const VideoStory = Schema.Struct({
+  idea: StoryText.annotate({
+    description: "The one thing a stranger takes away, in one sentence.",
+  }),
+  hookKind: VideoHookKind,
+  hookScore: PositiveInt.check(Schema.isLessThanOrEqualTo(10)).annotate({
+    description: "1-10, judged as a stranger scrolling a feed. Score honestly.",
+  }),
+  hookReason: StoryText.annotate({
+    description: "Why this opening holds, or where it is weak, in one sentence for the user.",
+  }),
+});
+export type VideoStory = typeof VideoStory.Type;
+
 export const VideoVersionMeta = Schema.Struct({
   version: PositiveInt,
   parentVersion: Schema.NullOr(PositiveInt),
+  /** Versions saved before rough cuts existed have no stage and no story. */
+  stage: VideoStage.pipe(Schema.withDecodingDefaultKey(Effect.succeed("final" as const))),
+  story: Schema.NullOr(Schema.Struct({ ...VideoStory.fields, hookLine: Schema.String })).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(null)),
+  ),
   lookSha: Sha256,
   designSha: Sha256,
   styleCoords: Schema.NullOr(StyleCoords),
@@ -238,8 +310,10 @@ export const VideoMediaFile = Schema.Struct({
   mediaKey: VideoMediaKey,
   folder: VideoMediaFolder,
   sizeBytes: NonNegativeInt,
-  ingested: Schema.Boolean,
+  /** Set once the picture can be shown; the transcript may still be on its way. */
   probe: Schema.NullOr(VideoProbe),
+  status: Schema.Literals(["preparing", "ready", "failed"]),
+  problem: Schema.NullOr(Schema.String),
 });
 export type VideoMediaFile = typeof VideoMediaFile.Type;
 
@@ -249,12 +323,23 @@ export const VideoExport = Schema.Union([
     status: Schema.Literal("running"),
     progress: Fraction,
   }),
-  Schema.Struct({ version: PositiveInt, status: Schema.Literal("done"), path: Schema.String }),
+  Schema.Struct({
+    version: PositiveInt,
+    status: Schema.Literal("done"),
+    /** Project-relative. */
+    path: Schema.String,
+  }),
   Schema.Struct({ version: PositiveInt, status: Schema.Literal("failed"), reason: Schema.String }),
 ]);
 export type VideoExport = typeof VideoExport.Type;
 
-export const VideoProjectInput = Schema.Struct({ cwd: TrimmedNonEmptyString });
+const VideoFolderInput = Schema.Struct({ cwd: TrimmedNonEmptyString });
+
+/** A video is a thread: its chats share the folder's footage, each with its own versions. */
+export const VideoProjectInput = Schema.Struct({
+  ...VideoFolderInput.fields,
+  videoId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+});
 export type VideoProjectInput = typeof VideoProjectInput.Type;
 
 export const VideoVersionInput = Schema.Struct({
@@ -263,8 +348,24 @@ export const VideoVersionInput = Schema.Struct({
 });
 export type VideoVersionInput = typeof VideoVersionInput.Type;
 
+export const VideoExportInput = Schema.Struct({
+  ...VideoVersionInput.fields,
+  /** Names the exported file. */
+  title: Schema.String.check(Schema.isMaxLength(1_024)),
+});
+
+export const VideoMediaInput = Schema.Struct({
+  ...VideoFolderInput.fields,
+  mediaKey: VideoMediaKey,
+});
+
+export const VideoMoveMediaInput = Schema.Struct({
+  ...VideoMediaInput.fields,
+  /** Null takes the file out of the project, into `.studio/trash`. */
+  folder: Schema.NullOr(VideoMediaFolder),
+});
+
 export const VideoProject = Schema.Struct({
-  isVideoProject: Schema.Boolean,
   versions: Schema.Array(VideoVersionMeta),
   media: Schema.Array(VideoMediaFile),
   exports: Schema.Array(VideoExport),
@@ -272,7 +373,7 @@ export const VideoProject = Schema.Struct({
 export type VideoProject = typeof VideoProject.Type;
 
 export const VideoPreviewMedia = Schema.Struct({
-  kind: Schema.Literals(["video", "image"]),
+  kind: VideoProbe.fields.kind,
   relativeUrl: Schema.String,
   filmstrip: Schema.NullOr(Schema.Struct({ ...VideoFilmstrip.fields, relativeUrl: Schema.String })),
 });
@@ -296,7 +397,7 @@ export const VideoMarkResult = Schema.Struct({
 export type VideoMarkResult = typeof VideoMarkResult.Type;
 
 export const VideoImportInput = Schema.Struct({
-  ...VideoProjectInput.fields,
+  ...VideoFolderInput.fields,
   folder: VideoMediaFolder,
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(255), Schema.isPattern(/^(?!\.)[^/\\]+$/u)),
   sizeBytes: PositiveInt,
@@ -305,6 +406,19 @@ export type VideoImportInput = typeof VideoImportInput.Type;
 
 export const VideoImportResult = Schema.Struct({ uploadUrl: Schema.String });
 export type VideoImportResult = typeof VideoImportResult.Type;
+
+/**
+ * Where a thread's footage lives. A thread without a project works in its own folder right under
+ * the shared one. A git worktree holds no footage, because `media` is not committed.
+ */
+export function videoFolder(
+  thread: { readonly worktreePath: string | null },
+  project: { readonly workspaceRoot: string },
+): string {
+  const own = thread.worktreePath;
+  const parent = own?.replace(/[\\/][^\\/]+[\\/]?$/u, "");
+  return own !== null && parent === project.workspaceRoot ? own : project.workspaceRoot;
+}
 
 export class VideoError extends Schema.TaggedError<VideoError>()("VideoError", {
   code: Schema.Literals(["invalid", "not_found", "tool_missing", "failed"]),

@@ -25,9 +25,19 @@ export function createVideoEnvironmentAtoms<R, E>(
       staleTimeMs: SIGNED_MEDIA_STALE_MS,
       refreshIntervalMs: SIGNED_MEDIA_STALE_MS,
     }),
-    setup: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:video:setup",
-      tag: WS_METHODS.videoSetup,
+    media: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:video:media",
+      tag: WS_METHODS.videoReadMedia,
+      staleTimeMs: SIGNED_MEDIA_STALE_MS,
+      refreshIntervalMs: SIGNED_MEDIA_STALE_MS,
+    }),
+    prepareMedia: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:video:prepare-media",
+      tag: WS_METHODS.videoPrepareMedia,
+    }),
+    moveMedia: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:video:move-media",
+      tag: WS_METHODS.videoMoveMedia,
     }),
     importMedia: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:video:import",

@@ -59,19 +59,32 @@ export type IngestedMedia = typeof Manifest.Type & {
   readonly transcript: VideoTranscript | null;
 };
 
+export type ListedMedia = Omit<VideoMediaFile, "status" | "problem"> & {
+  /** Nothing is left to do for it, the transcript included. */
+  readonly isPrepared: boolean;
+};
+
+const needsTranscript = ({ mediaKey, probe, transcript }: IngestedMedia) =>
+  transcript === null && probe.hasAudio && SPEECH_FOLDERS.has(mediaKey.split("/")[1] ?? "");
+
 const failed = (message: string) => (cause: unknown) =>
   new VideoError({ code: "failed", message, cause });
 
 export class VideoMedia extends Context.Service<
   VideoMedia,
   {
-    readonly list: (root: string) => Effect.Effect<ReadonlyArray<VideoMediaFile>, VideoError>;
+    readonly list: (root: string) => Effect.Effect<ReadonlyArray<ListedMedia>, VideoError>;
     readonly find: (
       root: string,
       mediaKey: string,
     ) => Effect.Effect<Option.Option<IngestedMedia>, VideoError>;
     /** Repeating it for an unchanged file only reads the cache. */
-    readonly ingest: (root: string, mediaKey: string) => Effect.Effect<IngestedMedia, VideoError>;
+    readonly ingest: (
+      root: string,
+      mediaKey: string,
+      /** Runs once the file can be shown, before its speech is transcribed. */
+      onPicture?: Effect.Effect<void>,
+    ) => Effect.Effect<IngestedMedia, VideoError>;
     readonly extractFrame: (input: {
       readonly media: Pick<IngestedMedia, "file" | "probe">;
       readonly atMs: number;
@@ -174,7 +187,7 @@ const make = Effect.gen(function* () {
           mediaKey,
           folder,
           sizeBytes: Number(size),
-          ingested: Option.isSome(known),
+          isPrepared: Option.exists(known, (media) => !needsTranscript(media)),
           probe: Option.match(known, { onNone: () => null, onSome: ({ probe }) => probe }),
         };
       }),
@@ -244,8 +257,7 @@ const make = Effect.gen(function* () {
     media: IngestedMedia,
     directory: string,
   ) {
-    const folder = media.mediaKey.split("/")[1] ?? "";
-    if (media.transcript || !media.probe.hasAudio || !SPEECH_FOLDERS.has(folder)) return media;
+    if (!needsTranscript(media)) return media;
     const pauses = yield* ffmpeg.pauses(media.audioFile);
     const transcript = yield* transcriber.transcribe({
       file: media.file,
@@ -263,7 +275,7 @@ const make = Effect.gen(function* () {
   });
 
   const ingest: VideoMedia["Service"]["ingest"] = Effect.fn("VideoMedia.ingest")(
-    function* (root, mediaKey) {
+    function* (root, mediaKey, onPicture = Effect.void) {
       const current = yield* stamp(root, mediaKey);
       const known = yield* find(root, mediaKey);
       const index = yield* readIndex(root);
@@ -302,6 +314,7 @@ const make = Effect.gen(function* () {
           message: `${mediaKey} could not be prepared.`,
         });
       }
+      yield* onPicture;
       return yield* ensureTranscript(media.value, directory);
     },
     Effect.catchTags({

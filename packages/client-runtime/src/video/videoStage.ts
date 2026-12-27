@@ -1,8 +1,10 @@
 import {
   type CompositionTimeline,
+  type VideoMediaFile,
   styleLabel,
   type StyleCoords,
   type VideoFilmstrip,
+  type VideoVersionMeta,
 } from "@t3tools/contracts/video";
 
 export type FilmstripTile = {
@@ -37,9 +39,39 @@ export function filmstripTiles(
   });
 }
 
+const POSTER_FRAME = 2;
+
+/** Places a filmstrip as a CSS background so that one early frame fills the box. */
+export function posterBackground(strip: VideoFilmstrip) {
+  const frame = Math.min(POSTER_FRAME, strip.frames - 1);
+  const share = (index: number, count: number) => (count > 1 ? (index / (count - 1)) * 100 : 0);
+  return {
+    backgroundSize: `${strip.columns * 100}% ${strip.rows * 100}%`,
+    backgroundPosition: `${share(frame % strip.columns, strip.columns)}% ${share(Math.floor(frame / strip.columns), strip.rows)}%`,
+  };
+}
+
+export function mediaFileName({ mediaKey }: Pick<VideoMediaFile, "mediaKey">): string {
+  return mediaKey.split("/").slice(2).join("/");
+}
+
 export function formatVideoTime(timeMs: number): string {
   const total = Math.floor(Math.max(0, timeMs) / 1_000);
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/** The rough cuts the user can still choose from; a reworked one replaces the one it opens like. */
+export function roughChoices(
+  versions: ReadonlyArray<VideoVersionMeta>,
+): ReadonlyArray<VideoVersionMeta> {
+  const sinceFinal = versions.slice(versions.findLastIndex(({ stage }) => stage === "final") + 1);
+  const newest = new Map(sinceFinal.map((meta) => [meta.story?.hookLine, meta.version]));
+  return sinceFinal.filter(({ story, version }) => newest.get(story?.hookLine) === version);
+}
+
+export function videoFinishRequest(version: number): string {
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- a request the agent reads
+  return `Build the final video from the rough cut v${version}: stage final, baseVersion ${version}. Keep its opening, words and order; add titles, b-roll where the footage fits, and style.`;
 }
 
 export function videoStyleRequest(input: {

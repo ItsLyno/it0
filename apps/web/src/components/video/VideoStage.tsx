@@ -9,7 +9,6 @@ import {
   videoMarkTitle,
   videoMarkUrl,
 } from "@t3tools/client-runtime/video-marks";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { VideoMark, VideoProject, VideoVersionView } from "@t3tools/contracts/video";
 import type { ShownVersion } from "@t3tools/video-runtime/protocol";
@@ -21,7 +20,7 @@ import {
   PlayIcon,
   SquareDashedIcon,
 } from "lucide-react";
-import { useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { type DraftId, useComposerDraftStore, useComposerThreadDraft } from "~/composerDraftStore";
@@ -29,6 +28,7 @@ import { randomUUID } from "~/lib/utils";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { videoEnvironment } from "~/state/video";
 import { Button } from "../ui/button";
+import { HalftoneGlassSquircle } from "../ui/image-generation-loader";
 import { Kbd } from "../ui/kbd";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -41,6 +41,7 @@ import {
 import { type DraftMark, MarkNoteForm, MarksOverlay, type VideoTool } from "./MarksOverlay";
 import { MarksRail, type RailMark } from "./MarksRail";
 import { SafeZoneOverlay, type SafeZonePlatform } from "./SafeZones";
+import type { ThreadVideo } from "./useThreadVideo";
 import { useVideoPlayer } from "./videoPlayer";
 import { VideoStageHeader } from "./VideoStageHeader";
 
@@ -53,16 +54,17 @@ const TOOL_KEYS: Readonly<Record<string, VideoTool>> = {
 };
 
 export function VideoStage(props: {
-  readonly environmentId: EnvironmentId;
-  readonly cwd: string;
+  readonly video: ThreadVideo;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
   readonly project: VideoProject;
   readonly version: number;
   readonly view: VideoVersionView | null;
+  readonly isCreating: boolean;
   readonly resolveUrl: (relativeUrl: string) => string;
   readonly onSelectVersion: (version: number) => void;
 }) {
-  const { environmentId, cwd, version, view, resolveUrl, composerDraftTarget } = props;
+  const { video, version, view, isCreating, resolveUrl, composerDraftTarget } = props;
+  const { environmentId } = video.target;
   const gt = useGT();
   const m = useMessages();
   const shown = view && shownVersion(view, resolveUrl);
@@ -83,7 +85,7 @@ export function VideoStage(props: {
     setSaving(true);
     const result = await addMark({
       environmentId,
-      input: { cwd, mark: markFrom(draft, version, note) },
+      input: { ...video.target.input, mark: markFrom(draft, version, note) },
     });
     if (result._tag === "Success") {
       const { mark, snapshotPath, snapshotUrl } = result.value;
@@ -131,8 +133,7 @@ export function VideoStage(props: {
       onKeyDown={onKeyDown}
     >
       <VideoStageHeader
-        environmentId={environmentId}
-        cwd={cwd}
+        video={video}
         project={props.project}
         version={version}
         safeZone={safeZone}
@@ -175,6 +176,14 @@ export function VideoStage(props: {
                   >
                     {player.error}
                   </p>
+                ) : isCreating ? (
+                  <div role="status" className="absolute inset-0">
+                    <HalftoneGlassSquircle size="full" variant="stage" interactive>
+                      <span className="rounded-full bg-black/55 px-3 py-1 font-medium text-white text-xs backdrop-blur-sm">
+                        <T>Creating new cut…</T>
+                      </span>
+                    </HalftoneGlassSquircle>
+                  </div>
                 ) : null}
               </div>
             </div>
@@ -374,7 +383,7 @@ function shownVersion(
     media: Object.fromEntries(
       Object.entries(view.media).map(([key, { kind, relativeUrl }]) => [
         key,
-        { kind, url: resolveUrl(relativeUrl) },
+        { kind: kind === "image" ? kind : "video", url: resolveUrl(relativeUrl) },
       ]),
     ),
   };

@@ -458,16 +458,15 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
         </Suspense>
       );
     case "video":
-      return props.files.workspaceRoot ? (
+      return (
         <Suspense fallback={null}>
           <VideoStagePanel
-            key={`${scopedThreadKey(threadRef)}:${props.files.workspaceRoot}`}
+            key={scopedThreadKey(threadRef)}
             threadRef={threadRef}
-            cwd={props.files.workspaceRoot}
             composerDraftTarget={props.composerDraftTarget}
           />
         </Suspense>
-      ) : null;
+      );
     case "files":
     case "file":
       return null;

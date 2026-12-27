@@ -1,86 +1,202 @@
-import { useAtomValue } from "@effect/atom-react";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import { formatVideoTime } from "@t3tools/client-runtime/video-stage";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   VIDEO_MEDIA_FOLDERS,
+  VideoMediaFolder,
   type VideoMediaFile,
-  type VideoMediaFolder,
 } from "@t3tools/contracts/video";
-import { ChevronRightIcon, FolderIcon, UploadIcon } from "lucide-react";
+import * as Schema from "effect/Schema";
+import { ChevronRightIcon, FolderIcon, PlusIcon, TriangleAlertIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
-import { useRef, useState, type ChangeEvent } from "react";
+import { useState, type DragEvent, type ReactNode } from "react";
 
-import { useComposerDraftStore } from "../../composerDraftStore";
-import { uploadBytes } from "../../lib/attachmentUploadQueue";
+import { type ComposerThreadTarget, useComposerDraftStore } from "../../composerDraftStore";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
-import { useProject, useThreadShell } from "../../state/entities";
+import { useSidebarPendingFileDropStore } from "../../sidebarPendingFileDropStore";
 import { useEnvironmentQuery } from "../../state/query";
-import { usePreparedConnection } from "../../state/session";
-import { useAtomCommand } from "../../state/use-atom-command";
 import { videoEnvironment } from "../../state/video";
+import { composerMentionFromTreePath } from "../chat/composerMentionDrag";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
-import { stackedThreadToast, toastManager } from "../ui/toast";
+import { MediaDialog, useMediaActions } from "./MediaDialog";
+import { MEDIA_DRAG_TYPE, MediaTile } from "./MediaTile";
+import { MEDIA_FOLDER_HINTS, MEDIA_FOLDER_LABELS } from "./mediaFolderLabels";
+import { pickFootage, useMediaImport } from "./useMediaImport";
+import { type ThreadVideo, useThreadVideo } from "./useThreadVideo";
 
-/** The open thread's footage, listed only while its folder is a video project. */
-export function SidebarMediaFolders(props: { readonly threadRef: ScopedThreadRef | null }) {
-  const { threadRef } = props;
-  const shell = useThreadShell(threadRef);
-  const draft = useComposerDraftStore((state) =>
-    threadRef === null ? null : state.getDraftThreadByRef(threadRef),
+const MEDIA_EXPANDED_KEY = "t3code:sidebar:media-expanded";
+const OPEN_MEDIA_FOLDER_KEY = "t3code:sidebar:media-open-folder";
+const OpenMediaFolder = Schema.NullOr(VideoMediaFolder);
+
+/** The footage of the open video's project. */
+export function SidebarMediaFolders(props: {
+  readonly threadRef: ScopedThreadRef | null;
+  readonly composerTarget: ComposerThreadTarget | null;
+}) {
+  const video = useThreadVideo(props.threadRef);
+  if (props.composerTarget === null) return null;
+  if (video === null) return <UnsentMedia composerTarget={props.composerTarget} />;
+  const { environmentId, input } = video.target;
+  return (
+    <MediaLibrary
+      key={`${environmentId}:${input.cwd}`}
+      video={video}
+      composerTarget={props.composerTarget}
+    />
   );
-  const thread = shell ?? draft;
-  const project = useProject(
-    threadRef && thread
-      ? { environmentId: threadRef.environmentId, projectId: thread.projectId }
-      : null,
-  );
-  const cwd = thread?.worktreePath ?? project?.workspaceRoot ?? null;
-  if (threadRef === null || cwd === null) return null;
-  return <MediaFolders key={cwd} environmentId={threadRef.environmentId} cwd={cwd} />;
 }
 
-function MediaFolders(props: { readonly environmentId: EnvironmentId; readonly cwd: string }) {
-  const { environmentId, cwd } = props;
-  const { data } = useEnvironmentQuery(videoEnvironment.project({ environmentId, input: { cwd } }));
-  const [expanded, setExpanded] = useState(true);
-  const [openFolder, setOpenFolder] = useState<VideoMediaFolder | null>("main");
-  const { uploading, addFiles } = useMediaImport(environmentId, cwd);
-  const canImport = useAtomValue(videoEnvironment.importMedia.permissionAtom(environmentId));
-  if (!data?.isVideoProject) return null;
+/** A chat without a project has no folder before its first message, so clips go with that message. */
+function UnsentMedia(props: { readonly composerTarget: ComposerThreadTarget }) {
+  const attach = (files: File[]) => {
+    if (files.length === 0) return;
+    useSidebarPendingFileDropStore
+      .getState()
+      .queuePendingFileDrop({ target: props.composerTarget, files });
+  };
   return (
-    <section className="flex max-h-72 shrink-0 flex-col border-t px-2 pt-1 pb-2">
-      <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded(!expanded)}>
+    <MediaSection canDrop onDrop={attach}>
+      <CollapsibleSectionHeader>
         <T>Media</T>
       </CollapsibleSectionHeader>
+      <button
+        type="button"
+        onClick={() => pickFootage(attach)}
+        className="mt-1 flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-dashed text-muted-foreground text-xs outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      >
+        <PlusIcon aria-hidden className="size-3.5" />
+        <T>Drop clips here</T>
+      </button>
+    </MediaSection>
+  );
+}
+
+function MediaSection(props: {
+  readonly canDrop: boolean;
+  readonly onDrop: (files: File[]) => void;
+  readonly children: ReactNode;
+}) {
+  const { canDrop } = props;
+  const [dragActive, setDragActive] = useState(false);
+  const drop = makeWorkspaceFileDropHandlers({
+    setDragActive: (active) => setDragActive(active && canDrop),
+    addFiles: (files) => {
+      if (canDrop) props.onDrop(files);
+    },
+    addFolders: () => {},
+  });
+  return (
+    <section
+      onDragEnter={drop.onDragEnter}
+      onDragOver={(event) => {
+        if (event.defaultPrevented) setDragActive(false);
+        else drop.onDragOver(event);
+      }}
+      onDragLeave={drop.onDragLeave}
+      onDrop={(event) => {
+        setDragActive(false);
+        if (!event.defaultPrevented) drop.onDrop(event);
+      }}
+      className={cn(
+        "flex max-h-[40vh] shrink-0 flex-col border-t px-2 pt-1 pb-2",
+        dragActive && "bg-accent ring-1 ring-ring ring-inset",
+      )}
+    >
+      {props.children}
+    </section>
+  );
+}
+
+function MediaLibrary(props: {
+  readonly video: ThreadVideo;
+  readonly composerTarget: ComposerThreadTarget;
+}) {
+  const { target } = props.video;
+  const { environmentId, input } = target;
+  const { data, error } = useEnvironmentQuery(videoEnvironment.project(target));
+  const gt = useGT();
+  const [expanded, setExpanded] = useLocalStorage(MEDIA_EXPANDED_KEY, true, Schema.Boolean);
+  const [openFolder, setOpenFolder] = useLocalStorage(OPEN_MEDIA_FOLDER_KEY, null, OpenMediaFolder);
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const { uploading, canImport, addFiles, pick } = useMediaImport(environmentId, input.cwd);
+  const { canEdit, move } = useMediaActions(environmentId, input.cwd);
+  const media = data?.media ?? [];
+  const openFile = media.find(({ mediaKey }) => mediaKey === openKey);
+  return (
+    <MediaSection canDrop={canImport} onDrop={(files) => void addFiles("main", files)}>
+      <div className="flex shrink-0 items-center pe-0.5">
+        <CollapsibleSectionHeader
+          expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          accessory={
+            uploading !== null && !expanded ? (
+              <UploadProgress value={uploading.progress} />
+            ) : media.length > 0 ? (
+              <span className="tabular-nums">{media.length}</span>
+            ) : undefined
+          }
+        >
+          <T>Media</T>
+        </CollapsibleSectionHeader>
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
+          disabled={!canImport}
+          aria-label={gt`Add footage`}
+          onClick={() => pick("main")}
+        >
+          <PlusIcon />
+        </Button>
+      </div>
+      {error === null ? null : (
+        <p role="alert" className="px-2 py-1 text-destructive text-xs">
+          {error}
+        </p>
+      )}
       {expanded ? (
         <ul className="min-h-0 overflow-y-auto">
-          {VIDEO_MEDIA_FOLDERS.map((folder) => (
-            <MediaFolder
-              key={folder}
-              folder={folder}
-              files={data.media.filter((file) => file.folder === folder)}
-              progress={uploading?.folder === folder ? uploading.progress : null}
-              expanded={openFolder === folder}
-              canImport={canImport && uploading === null}
-              onToggle={() => setOpenFolder(openFolder === folder ? null : folder)}
-              onAddFiles={(files) => {
-                setOpenFolder(folder);
-                void addFiles(folder, files);
-              }}
-            />
-          ))}
+          {VIDEO_MEDIA_FOLDERS.map((folder) => {
+            const files = media.filter((file) => file.folder === folder);
+            const isOpen = openFolder === folder;
+            return (
+              <MediaFolder
+                key={folder}
+                folder={folder}
+                files={files}
+                progress={uploading?.folder === folder ? uploading.progress : null}
+                expanded={isOpen}
+                canImport={canImport}
+                canMove={canEdit}
+                onToggle={() => setOpenFolder(isOpen ? null : folder)}
+                onPick={() => pick(folder)}
+                onAddFiles={(added) => void addFiles(folder, added)}
+                onMoveHere={(mediaKey) => void move(mediaKey, folder)}
+              >
+                {files.map((file) => (
+                  <MediaTile
+                    key={file.mediaKey}
+                    environmentId={environmentId}
+                    cwd={input.cwd}
+                    file={file}
+                    onOpen={() => setOpenKey(file.mediaKey)}
+                  />
+                ))}
+              </MediaFolder>
+            );
+          })}
         </ul>
       ) : null}
-    </section>
+      {openFile ? (
+        <MediaDialog
+          environmentId={environmentId}
+          cwd={input.cwd}
+          file={openFile}
+          onClose={() => setOpenKey(null)}
+          onAddToMessage={() => mentionMedia(props.composerTarget, openFile)}
+        />
+      ) : null}
+    </MediaSection>
   );
 }
 
@@ -90,30 +206,50 @@ function MediaFolder(props: {
   readonly progress: number | null;
   readonly expanded: boolean;
   readonly canImport: boolean;
+  readonly canMove: boolean;
   readonly onToggle: () => void;
+  readonly onPick: () => void;
   readonly onAddFiles: (files: ReadonlyArray<File>) => void;
+  readonly onMoveHere: (mediaKey: string) => void;
+  readonly children: ReactNode;
 }) {
-  const { folder, files, progress, expanded, canImport } = props;
+  const { folder, files, progress, expanded, canImport, canMove } = props;
   const gt = useGT();
-  const picker = useRef<HTMLInputElement>(null);
+  const m = useMessages();
+  const label = m(MEDIA_FOLDER_LABELS[folder]);
   const [dragActive, setDragActive] = useState(false);
-  const dropHandlers = makeWorkspaceFileDropHandlers({
+  const fileDrop = makeWorkspaceFileDropHandlers({
     setDragActive: (active) => setDragActive(active && canImport),
     addFiles: (dropped) => {
       if (canImport) props.onAddFiles(dropped);
     },
     addFolders: () => {},
   });
-  const onPick = (event: ChangeEvent<HTMLInputElement>) => {
-    props.onAddFiles([...(event.target.files ?? [])]);
-    event.target.value = "";
-  };
+  const takesMedia = (event: DragEvent) =>
+    canMove && event.dataTransfer.types.includes(MEDIA_DRAG_TYPE);
   return (
     <li
-      {...dropHandlers}
+      onDragEnter={fileDrop.onDragEnter}
+      onDragOver={(event) => {
+        if (!takesMedia(event)) return fileDrop.onDragOver(event);
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        setDragActive(true);
+      }}
+      onDragLeave={(event) => {
+        if (!takesMedia(event)) return fileDrop.onDragLeave(event);
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragActive(false);
+      }}
+      onDrop={(event) => {
+        if (!takesMedia(event)) return fileDrop.onDrop(event);
+        event.preventDefault();
+        setDragActive(false);
+        const mediaKey = event.dataTransfer.getData(MEDIA_DRAG_TYPE);
+        if (!files.some((file) => file.mediaKey === mediaKey)) props.onMoveHere(mediaKey);
+      }}
       className={cn("rounded-md", dragActive && "bg-accent ring-1 ring-ring ring-inset")}
     >
-      <div className="group relative flex items-center">
+      <div className="group/media-folder relative flex items-center">
         <button
           type="button"
           aria-expanded={expanded}
@@ -125,106 +261,58 @@ function MediaFolder(props: {
             className={cn("size-3 shrink-0 text-muted-foreground", expanded && "rotate-90")}
           />
           <FolderIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate" dir="ltr">
-            {folder}
-          </span>
-          <span className="text-muted-foreground text-xs tabular-nums group-focus-within:invisible group-hover:invisible">
-            {progress === null ? files.length : `${Math.round(progress * 100)}%`}
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+          {files.some((file) => file.status === "failed") ? (
+            <TriangleAlertIcon
+              role="img"
+              aria-label={gt`Some files could not be processed`}
+              className="size-3 shrink-0 text-warning"
+            />
+          ) : null}
+          <span
+            className={cn(
+              "text-muted-foreground text-xs tabular-nums",
+              progress === null &&
+                "group-focus-within/media-folder:invisible group-hover/media-folder:invisible pointer-coarse:invisible",
+            )}
+          >
+            {progress === null ? files.length || "" : <UploadProgress value={progress} />}
           </span>
         </button>
-        <div className="absolute end-0.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
-          <Button
-            size="icon-xs"
-            variant="ghost-muted"
-            disabled={!canImport}
-            aria-label={gt`Add files to ${folder}`}
-            onClick={() => picker.current?.click()}
-          >
-            <UploadIcon />
-          </Button>
-        </div>
-        <input
-          ref={picker}
-          type="file"
-          multiple
-          hidden
-          accept="video/*,audio/*,image/png,image/jpeg,image/webp"
-          onChange={onPick}
-        />
-      </div>
-      {expanded ? (
-        <ul className="ps-7 pb-1">
-          {files.map((file) => (
-            <li
-              key={file.mediaKey}
-              className="flex h-6 items-center gap-2 pe-2 text-muted-foreground text-xs"
+        {progress === null ? (
+          <div className="absolute end-0.5 opacity-0 group-focus-within/media-folder:opacity-100 group-hover/media-folder:opacity-100 pointer-coarse:opacity-100">
+            <Button
+              size="icon-xs"
+              variant="ghost-muted"
+              disabled={!canImport}
+              aria-label={gt`Add files to ${{ folder: label }}`}
+              onClick={props.onPick}
             >
-              <span className="min-w-0 flex-1 truncate" dir="auto">
-                {file.mediaKey.slice(`media/${folder}/`.length)}
-              </span>
-              {file.probe && file.probe.durationMs > 0 ? (
-                <span className="tabular-nums">{formatVideoTime(file.probe.durationMs)}</span>
-              ) : null}
-            </li>
-          ))}
-          {files.length === 0 ? (
-            <li className="py-0.5 text-muted-foreground text-xs">
-              <T>Drop files here</T>
-            </li>
-          ) : null}
-        </ul>
-      ) : null}
+              <PlusIcon />
+            </Button>
+          </div>
+        ) : null}
+      </div>
+      {!expanded ? null : files.length === 0 ? (
+        <p className="ps-7 pe-2 pb-1.5 text-muted-foreground text-xs">
+          {m(MEDIA_FOLDER_HINTS[folder])}
+        </p>
+      ) : (
+        <ul className="grid grid-cols-3 gap-x-1.5 gap-y-2 ps-7 pe-2 pt-1 pb-2">{props.children}</ul>
+      )}
     </li>
   );
 }
 
-function useMediaImport(environmentId: EnvironmentId, cwd: string) {
-  const gt = useGT();
-  const m = useMessages();
-  const connection = usePreparedConnection(environmentId);
-  const importMedia = useAtomCommand(videoEnvironment.importMedia, { reportFailure: false });
-  const [uploading, setUploading] = useState<{
-    folder: VideoMediaFolder;
-    progress: number;
-  } | null>(null);
+function UploadProgress(props: { readonly value: number }) {
+  return <span className="tabular-nums">{Math.round(props.value * 100)}%</span>;
+}
 
-  const report = (name: string, error: unknown) =>
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title: gt`Could not import ${name}`,
-        description: thrownErrorMessage(error, m) ?? "",
-      }),
-    );
-  const addFile = async (folder: VideoMediaFolder, file: File) => {
-    if (connection._tag === "None") return;
-    const result = await importMedia({
-      environmentId,
-      input: { cwd, folder, name: file.name, sizeBytes: file.size },
-    });
-    if (result._tag === "Failure") {
-      if (!isAtomCommandInterrupted(result)) report(file.name, squashAtomCommandFailure(result));
-      return;
-    }
-    const url = resolveAssetUrl(connection.value.httpBaseUrl, result.value.uploadUrl);
-    if (url === null) return;
-    await uploadBytes({
-      url,
-      file,
-      mimeType: file.type || "application/octet-stream",
-      signal: new AbortController().signal,
-      onProgress: (progress) => setUploading({ folder, progress }),
-      onTransportFailure: () => {},
-    }).catch((error: unknown) => report(file.name, error));
-  };
-  return {
-    uploading,
-    addFiles: async (folder: VideoMediaFolder, files: ReadonlyArray<File>) => {
-      for (const file of files) {
-        setUploading({ folder, progress: 0 });
-        await addFile(folder, file);
-      }
-      setUploading(null);
-    },
-  };
+function mentionMedia(target: ComposerThreadTarget, file: VideoMediaFile) {
+  const mention = composerMentionFromTreePath(file.mediaKey);
+  if (mention === null) return;
+  const store = useComposerDraftStore.getState();
+  const prompt = store.getComposerDraft(target)?.prompt ?? "";
+  const separator = prompt === "" || /\s$/u.test(prompt) ? "" : " ";
+  store.setPrompt(target, `${prompt}${separator}${mention} `);
 }

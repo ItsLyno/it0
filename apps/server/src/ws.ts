@@ -183,7 +183,12 @@ import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as VideoStudio from "./video/VideoStudio.ts";
-import { issueVideoImportUrl, videoMarkResult, videoVersionView } from "./video/videoHttp.ts";
+import {
+  issueVideoImportUrl,
+  videoMarkResult,
+  videoPreviewMedia,
+  videoVersionView,
+} from "./video/videoHttp.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
@@ -4087,20 +4092,28 @@ const layerWsRpc = (
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.setEnabled(input)),
             ),
-          [WS_METHODS.videoSubscribe]: ({ cwd }) => videoStudio.subscribe(cwd),
-          [WS_METHODS.videoReadVersion]: ({ cwd, version }) =>
-            videoStudio.readVersion(cwd, version).pipe(Effect.flatMap(videoVersionView)),
-          [WS_METHODS.videoSetup]: ({ cwd }) => videoStudio.setup(cwd),
-          [WS_METHODS.videoImport]: (input) =>
-            videoStudio.setup(input.cwd).pipe(Effect.andThen(issueVideoImportUrl(input))),
-          [WS_METHODS.videoAddMark]: ({ cwd, mark }) =>
+          [WS_METHODS.videoSubscribe]: ({ cwd, videoId }) =>
+            videoStudio.subscribe({ root: cwd, videoId }),
+          [WS_METHODS.videoReadVersion]: ({ cwd, videoId, version }) =>
             videoStudio
-              .addMark(cwd, mark)
+              .readVersion({ root: cwd, videoId }, version)
+              .pipe(Effect.flatMap(videoVersionView)),
+          [WS_METHODS.videoReadMedia]: ({ cwd, mediaKey }) =>
+            videoStudio.media(cwd, mediaKey).pipe(Effect.flatMap(videoPreviewMedia)),
+          [WS_METHODS.videoPrepareMedia]: ({ cwd, mediaKey }) =>
+            videoStudio.ingest(cwd, mediaKey).pipe(Effect.asVoid),
+          [WS_METHODS.videoMoveMedia]: ({ cwd, mediaKey, folder }) =>
+            videoStudio.moveMedia(cwd, mediaKey, folder),
+          [WS_METHODS.videoImport]: (input) =>
+            videoStudio.ensureLayout(input.cwd).pipe(Effect.andThen(issueVideoImportUrl(input))),
+          [WS_METHODS.videoAddMark]: ({ cwd, videoId, mark }) =>
+            videoStudio
+              .addMark({ root: cwd, videoId }, mark)
               .pipe(Effect.flatMap((added) => videoMarkResult(cwd, added))),
-          [WS_METHODS.videoExport]: ({ cwd, version }) =>
-            videoStudio.exportVersion(cwd, version).pipe(Effect.asVoid),
-          [WS_METHODS.videoCancelExport]: ({ cwd, version }) =>
-            videoStudio.cancelExport(cwd, version),
+          [WS_METHODS.videoExport]: ({ cwd, videoId, version, title }) =>
+            videoStudio.exportVersion({ root: cwd, videoId }, version, title).pipe(Effect.asVoid),
+          [WS_METHODS.videoCancelExport]: ({ cwd, videoId, version }) =>
+            videoStudio.cancelExport({ root: cwd, videoId }, version),
           [WS_METHODS.homeWidgetsSubscribe]: (_input) => homeWidgets.subscribeList(),
           [WS_METHODS.homeWidgetsApplyEdits]: (input) =>
             Effect.annotateCurrentSpan({ "home_widget.id": input.id }).pipe(

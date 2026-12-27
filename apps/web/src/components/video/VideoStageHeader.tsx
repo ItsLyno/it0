@@ -4,7 +4,6 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { VideoProject } from "@t3tools/contracts/video";
 import { DownloadIcon, ScanIcon, XIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
@@ -12,17 +11,18 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { videoEnvironment } from "~/state/video";
 import { useFileDownload } from "../files/useFileDownload";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { SAFE_ZONE_PLATFORMS, type SafeZonePlatform } from "./SafeZones";
+import type { ThreadVideo } from "./useThreadVideo";
 
 const SEGMENTED_VERSIONS = 4;
 
 export function VideoStageHeader(props: {
-  readonly environmentId: EnvironmentId;
-  readonly cwd: string;
+  readonly video: ThreadVideo;
   readonly project: VideoProject;
   readonly version: number;
   readonly safeZone: SafeZonePlatform | null;
@@ -33,6 +33,7 @@ export function VideoStageHeader(props: {
   const { versions } = props.project;
   const recent = versions.slice(-SEGMENTED_VERSIONS);
   const older = versions.slice(0, -SEGMENTED_VERSIONS);
+  const shown = versions.find(({ version }) => version === props.version);
   const platform = SAFE_ZONE_PLATFORMS.find(({ id }) => id === props.safeZone);
   return (
     <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
@@ -65,6 +66,11 @@ export function VideoStageHeader(props: {
           </Toggle>
         ))}
       </ToggleGroup>
+      {shown?.stage === "rough" ? (
+        <Badge variant="secondary">
+          <T>Rough cut</T>
+        </Badge>
+      ) : null}
       <div className="ms-auto flex items-center gap-2">
         <Menu>
           <MenuTrigger render={<Button size="compact" variant="ghost-muted" />}>
@@ -96,15 +102,15 @@ export function VideoStageHeader(props: {
 }
 
 function ExportControl(props: {
-  readonly environmentId: EnvironmentId;
-  readonly cwd: string;
+  readonly video: ThreadVideo;
   readonly project: VideoProject;
   readonly version: number;
 }) {
-  const { environmentId, cwd, version } = props;
+  const { video, version } = props;
+  const { environmentId } = video.target;
   const gt = useGT();
   const m = useMessages();
-  const input = { environmentId, input: { cwd, version } };
+  const input = { environmentId, input: { ...video.target.input, version } };
   const exportVersion = useAtomCommand(videoEnvironment.exportVersion, { reportFailure: false });
   const cancelExport = useAtomCommand(videoEnvironment.cancelExport);
   const canExport = useAtomValue(videoEnvironment.exportVersion.permissionAtom(environmentId));
@@ -112,7 +118,10 @@ function ExportControl(props: {
   const state = props.project.exports.find((entry) => entry.version === version);
 
   const onExport = async () => {
-    const result = await exportVersion(input);
+    const result = await exportVersion({
+      environmentId,
+      input: { ...input.input, title: video.title },
+    });
     if (isAtomCommandInterrupted(result)) return;
     toastManager.add(
       stackedThreadToast(
@@ -120,8 +129,6 @@ function ExportControl(props: {
           ? {
               type: "success",
               title: gt`Exported v${version}`,
-              // oxlint-disable-next-line t3code/no-untranslated-copy -- a file path
-              description: `exports/v${version}.mp4`,
             }
           : {
               type: "error",
@@ -161,7 +168,7 @@ function ExportControl(props: {
           size="compact"
           variant="ghost-muted"
           disabled={download === null}
-          onClick={() => void download?.(cwd, `exports/v${version}.mp4`)}
+          onClick={() => void download?.(video.target.input.cwd, state.path)}
         >
           <DownloadIcon />
           <T>Download</T>

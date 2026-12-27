@@ -21,19 +21,20 @@ const toFailure = (error: VideoError) =>
 const inProject = Effect.fn("VideoToolkit.inProject")(function* <A, R>(
   use: (
     studio: VideoStudio.VideoStudio["Service"],
-    root: string,
+    place: VideoStudio.VideoPlace & { readonly title: string },
   ) => Effect.Effect<A, VideoError, R>,
 ) {
   const { caller } = yield* loadCaller();
   const root = caller === undefined ? undefined : yield* threadFolder(caller);
-  if (root === undefined) {
+  if (caller === undefined || root === undefined) {
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
       message: "This thread has no project folder.",
     });
   }
   const studio = yield* VideoStudio.VideoStudio;
-  return yield* use(studio, root).pipe(Effect.mapError(toFailure));
+  const place = { root, videoId: caller.id, title: caller.title };
+  return yield* use(studio, place).pipe(Effect.mapError(toFailure));
 });
 
 export const layer = McpToolAccess.toLayer(VideoToolkit, {
@@ -41,10 +42,12 @@ export const layer = McpToolAccess.toLayer(VideoToolkit, {
     inProject((studio) => studio.guide.pipe(Effect.map((guide) => ({ guide })))),
   ),
   video_list_media: McpToolAccess.readsAsCaller(() =>
-    inProject((studio, root) => studio.project(root).pipe(Effect.map(({ media }) => ({ media })))),
+    inProject((studio, place) =>
+      studio.project(place).pipe(Effect.map(({ media }) => ({ media }))),
+    ),
   ),
   video_ingest: McpToolAccess.actsAsCaller(({ mediaKey }) =>
-    inProject((studio, root) =>
+    inProject((studio, { root }) =>
       studio.ingest(root, mediaKey).pipe(
         Effect.timeoutOption(ANSWER_WITHIN),
         Effect.map(
@@ -61,7 +64,7 @@ export const layer = McpToolAccess.toLayer(VideoToolkit, {
     ),
   ),
   video_get_transcript: McpToolAccess.readsAsCaller(({ mediaKey }) =>
-    inProject((studio, root) =>
+    inProject((studio, { root }) =>
       studio.media(root, mediaKey).pipe(
         Effect.map(({ transcript }) => ({
           transcript: phraseLines(transcript?.words ?? [], transcript?.pauses ?? []),
@@ -71,48 +74,48 @@ export const layer = McpToolAccess.toLayer(VideoToolkit, {
     ),
   ),
   video_extract_frames: McpToolAccess.readsAsCaller(({ mediaKey, timesMs }) =>
-    inProject((studio, root) =>
+    inProject((studio, { root }) =>
       studio.extractFrames(root, mediaKey, timesMs).pipe(Effect.map((frames) => ({ frames }))),
     ),
   ),
   video_list_versions: McpToolAccess.readsAsCaller(() =>
-    inProject((studio, root) =>
-      studio.project(root).pipe(Effect.map(({ versions }) => ({ versions }))),
+    inProject((studio, place) =>
+      studio.project(place).pipe(Effect.map(({ versions }) => ({ versions }))),
     ),
   ),
   video_read_version: McpToolAccess.readsAsCaller(({ version }) =>
-    inProject((studio, root) =>
-      studio.readVersion(root, version).pipe(Effect.map(({ sources: _, ...stored }) => stored)),
+    inProject((studio, place) =>
+      studio.readVersion(place, version).pipe(Effect.map(({ sources: _, ...stored }) => stored)),
     ),
   ),
   video_write_version: McpToolAccess.actsAsCaller(({ timeline: spec, dryRun, ...draft }) =>
-    inProject((studio, root) =>
+    inProject((studio, place) =>
       Effect.gen(function* () {
         const written =
           dryRun === true
-            ? { meta: null, timeline: yield* studio.checkVersion(root, { ...draft, spec }) }
-            : yield* studio.writeVersion(root, { ...draft, spec });
-        const { durationMs, segments, words } = written.timeline;
+            ? { meta: null, ...(yield* studio.checkVersion(place, { ...draft, spec })) }
+            : yield* studio.writeVersion(place, { ...draft, spec });
         return {
           version: written.meta?.version ?? null,
-          durationMs,
-          segments: segments.map(
-            ({ id, atMs, sourceStartMs, sourceEndMs }) =>
-              `${id}: source ${sourceStartMs}-${sourceEndMs} plays at ${atMs}`,
-          ),
-          words: phraseLines(words, []),
+          durationMs: written.timeline.durationMs,
+          script: written.shots
+            .map(
+              ({ id, role, startMs, endMs, text }) =>
+                `${role ?? "segment"} ${id} ${startMs}-${endMs} | ${text}`,
+            )
+            .join("\n"),
         };
       }),
     ),
   ),
   video_render_qc: McpToolAccess.readsAsCaller(({ version }) =>
-    inProject((studio, root) =>
-      studio.renderQc(root, version).pipe(Effect.map((frames) => ({ frames }))),
+    inProject((studio, place) =>
+      studio.renderQc(place, version).pipe(Effect.map((frames) => ({ frames }))),
     ),
   ),
   video_export_mp4: McpToolAccess.actsAsCaller(({ version }) =>
-    inProject((studio, root) =>
-      studio.exportVersion(root, version).pipe(
+    inProject((studio, place) =>
+      studio.exportVersion(place, version, place.title).pipe(
         Effect.timeoutOption(ANSWER_WITHIN),
         Effect.map(
           Option.match({
@@ -126,8 +129,8 @@ export const layer = McpToolAccess.toLayer(VideoToolkit, {
 });
 
 function phraseLines(words: ReadonlyArray<VideoWord>, pauses: ReadonlyArray<VideoPause>): string {
-  const phrases: Array<Array<VideoWord>> = [];
-  for (const word of words) {
+  const phrases: Array<Array<VideoWord & { readonly index: number }>> = [];
+  for (const [index, word] of words.entries()) {
     const phrase = phrases.at(-1);
     const previous = phrase?.at(-1);
     const continues =
@@ -135,12 +138,12 @@ function phraseLines(words: ReadonlyArray<VideoWord>, pauses: ReadonlyArray<Vide
       previous !== undefined &&
       !SENTENCE_END.test(previous.text) &&
       !pauses.some((pause) => pause.startMs >= previous.endMs && pause.endMs <= word.startMs);
-    if (continues) phrase.push(word);
-    else phrases.push([word]);
+    if (continues) phrase.push({ ...word, index });
+    else phrases.push([{ ...word, index }]);
   }
   return phrases
     .map((phrase) => {
-      const spoken = phrase.map(({ text, startMs }) => `${text}@${startMs}`).join(" ");
+      const spoken = phrase.map(({ text, index }) => `${index}:${text}`).join(" ");
       return `${phrase[0]?.startMs}-${phrase.at(-1)?.endMs} | ${spoken}`;
     })
     .join("\n");

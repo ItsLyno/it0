@@ -4511,7 +4511,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
-      <SidebarMediaFolders threadRef={routeThreadRef} />
+      <SidebarMediaFolders
+        threadRef={
+          routeThreadRef ??
+          (routeDraftThread &&
+            scopeThreadRef(routeDraftThread.environmentId, routeDraftThread.threadId))
+        }
+        composerTarget={routeTarget?.kind === "draft" ? routeTarget.draftId : routeThreadRef}
+      />
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>
   );

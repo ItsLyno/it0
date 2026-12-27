@@ -25,7 +25,9 @@ import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import { allowLongUpload } from "../httpResponseErrorGuard.ts";
 import { requestUrl } from "../requestUrl.ts";
 import * as VideoRenderer from "./VideoRenderer.ts";
-import type { StoredVersion } from "./VideoStudio.ts";
+import { unusedFile } from "./unusedFile.ts";
+import type * as VideoMedia from "./VideoMedia.ts";
+import * as VideoStudio from "./VideoStudio.ts";
 
 const PREVIEW_PAGE_PATH = "/api/video/preview.html";
 const PREVIEW_SCRIPT_PATH = "/api/video/preview.js";
@@ -71,23 +73,25 @@ const fileUrl = (path: string) =>
     ),
   );
 
+export const videoPreviewMedia = Effect.fn("video.previewMedia")(function* (
+  source: VideoMedia.IngestedMedia,
+) {
+  return {
+    kind: source.probe.kind,
+    relativeUrl: yield* fileUrl(source.previewFile),
+    filmstrip: source.filmstrip && {
+      ...source.filmstrip,
+      relativeUrl: yield* fileUrl(source.filmstripFile),
+    },
+  } satisfies VideoPreviewMedia;
+});
+
 export const videoVersionView = Effect.fn("video.versionView")(function* ({
   sources,
   ...version
-}: StoredVersion) {
-  const media = yield* Effect.forEach(
-    sources.values(),
-    Effect.fnUntraced(function* (source) {
-      const shown: VideoPreviewMedia = {
-        kind: source.probe.kind === "image" ? "image" : "video",
-        relativeUrl: yield* fileUrl(source.previewFile),
-        filmstrip: source.filmstrip && {
-          ...source.filmstrip,
-          relativeUrl: yield* fileUrl(source.filmstripFile),
-        },
-      };
-      return [source.mediaKey, shown] as const;
-    }),
+}: VideoStudio.StoredVersion) {
+  const media = yield* Effect.forEach(sources.values(), (source) =>
+    videoPreviewMedia(source).pipe(Effect.map((shown) => [source.mediaKey, shown] as const)),
   );
   return { ...version, media: Object.fromEntries(media) };
 });
@@ -134,16 +138,6 @@ const readImportClaims = Effect.fn("video.readImportClaims")(function* (token: s
   return claims && claims.expiresAt > (yield* Clock.currentTimeMillis) ? claims : undefined;
 });
 
-const unusedFile = Effect.fn("video.unusedFile")(function* (directory: string, name: string) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const { name: stem, ext } = path.parse(name);
-  for (let copy = 1; ; copy += 1) {
-    const file = path.join(directory, copy === 1 ? name : `${stem} ${copy}${ext}`);
-    if (!(yield* fileSystem.exists(file))) return file;
-  }
-});
-
 const layerImportRoute = HttpRouter.add(
   "POST",
   `${IMPORT_ROUTE_PREFIX}/*`,
@@ -169,6 +163,7 @@ const layerImportRoute = HttpRouter.add(
       return HttpServerResponse.text("The upload was cut short.", { status: 400 });
     }
     yield* fileSystem.rename(partial, yield* unusedFile(directory, claims.name));
+    yield* (yield* VideoStudio.VideoStudio).mediaAdded(claims.cwd);
     return HttpServerResponse.empty({ status: 204 });
   }).pipe(
     Effect.scoped,

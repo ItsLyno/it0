@@ -20,7 +20,8 @@ export function HookHeader({
 }: { style: KitStyle; text: string } & SlotTiming) {
   const u = useUnit();
   const { width, height } = useVideoConfig();
-  const { enter, opacity } = enterExit(timing, 350, 250);
+  const { enter } = enterExit(timing, 350, 250);
+  const { opacity } = enterExit(timing, 0, 250);
   return (
     <div
       style={{

@@ -1,21 +1,19 @@
-import { useAtomValue } from "@effect/atom-react";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+  type EnvironmentThreadShell,
+  threadRuntimeIsActive,
+} from "@t3tools/client-runtime/state/models";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { VideoProject } from "@t3tools/contracts/video";
-import { ClapperboardIcon } from "lucide-react";
-import { T, useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { ClapperboardIcon, UploadIcon } from "lucide-react";
+import { T, useGT } from "gt-react";
 
 import type { DraftId } from "../../composerDraftStore";
+import { useQuietThreadShellSelector } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { usePreparedConnection } from "../../state/session";
-import { useAtomCommand } from "../../state/use-atom-command";
 import { videoEnvironment } from "../../state/video";
+import { useShownVideoVersion } from "../../videoVersionStore";
 import { Button } from "../ui/button";
 import {
   Empty,
@@ -25,38 +23,65 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "../ui/empty";
-import { stackedThreadToast, toastManager } from "../ui/toast";
+import { HalftoneGlassSquircle } from "../ui/image-generation-loader";
+import { useMediaImport } from "./useMediaImport";
+import { type ThreadVideo, useThreadVideo } from "./useThreadVideo";
 import { VideoStage } from "./VideoStage";
+
+const selectIsThreadActive = (shell: EnvironmentThreadShell | null) =>
+  threadRuntimeIsActive(shell?.runtime);
 
 export type VideoStagePanelProps = {
   readonly threadRef: ScopedThreadRef;
-  readonly cwd: string;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
 };
 
 export function VideoStagePanel(props: VideoStagePanelProps) {
-  const { environmentId } = props.threadRef;
-  const project = useEnvironmentQuery(
-    videoEnvironment.project({ environmentId, input: { cwd: props.cwd } }),
-  );
+  const gt = useGT();
+  const video = useThreadVideo(props.threadRef);
+  const isCreating = useQuietThreadShellSelector(props.threadRef, selectIsThreadActive);
+  const project = useEnvironmentQuery(video && videoEnvironment.project(video.target));
+  if (video === null) {
+    return (
+      <VideoNotice title={gt`No versions yet`}>
+        <EmptyDescription>
+          <T>Attach a clip to your message and say what you want. The first cut opens here.</T>
+        </EmptyDescription>
+      </VideoNotice>
+    );
+  }
   if (project.data === null) {
     return project.error === null ? null : <VideoNotice title={project.error} />;
   }
-  if (!project.data.isVideoProject) return <SetupNotice {...props} />;
   if (project.data.versions.length === 0) {
-    return <NoVersionsNotice hasFootage={project.data.media.some((f) => f.folder === "main")} />;
+    if (isCreating) {
+      return <VideoCreatingNotice />;
+    }
+    return (
+      <NoVersionsNotice
+        video={video}
+        hasFootage={project.data.media.some((file) => file.folder === "main")}
+      />
+    );
   }
-  return <SelectedVersion {...props} project={project.data} />;
+  return (
+    <SelectedVersion {...props} video={video} project={project.data} isCreating={isCreating} />
+  );
 }
 
-function SelectedVersion(props: VideoStagePanelProps & { readonly project: VideoProject }) {
-  const { threadRef, cwd, project } = props;
-  const { environmentId } = threadRef;
+function SelectedVersion(
+  props: VideoStagePanelProps & {
+    readonly video: ThreadVideo;
+    readonly project: VideoProject;
+    readonly isCreating: boolean;
+  },
+) {
+  const { video, project, isCreating } = props;
+  const { environmentId, input } = video.target;
   const latest = project.versions.at(-1)?.version ?? 1;
-  const [picked, setPicked] = useState<{ version: number; latest: number } | null>(null);
-  const version = picked?.latest === latest ? picked.version : latest;
+  const [version, selectVersion] = useShownVideoVersion(props.threadRef, latest);
   const view = useEnvironmentQuery(
-    videoEnvironment.version({ environmentId, input: { cwd, version } }),
+    videoEnvironment.version({ environmentId, input: { ...input, version } }),
   );
   const connection = usePreparedConnection(environmentId);
   if (view.data === null && view.error !== null) return <VideoNotice title={view.error} />;
@@ -64,15 +89,39 @@ function SelectedVersion(props: VideoStagePanelProps & { readonly project: Video
   const { httpBaseUrl } = connection.value;
   return (
     <VideoStage
-      environmentId={environmentId}
-      cwd={cwd}
+      video={video}
       composerDraftTarget={props.composerDraftTarget}
       project={project}
       version={version}
       view={view.data}
+      isCreating={isCreating}
       resolveUrl={(relativeUrl) => resolveAssetUrl(httpBaseUrl, relativeUrl) ?? ""}
-      onSelectVersion={(next) => setPicked({ version: next, latest })}
+      onSelectVersion={selectVersion}
     />
+  );
+}
+
+function VideoCreatingNotice() {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-4">
+      <div className="[container-type:size] relative flex min-h-0 w-full flex-1 items-center justify-center">
+        <div
+          role="status"
+          className="relative aspect-[9/16] w-[min(100cqw,56.25cqh)] overflow-hidden rounded-xl bg-black"
+        >
+          <HalftoneGlassSquircle size="full" variant="stage" interactive>
+            <div className="flex max-w-56 flex-col items-center gap-1 rounded-xl bg-black/55 px-4 py-2.5 text-center text-white backdrop-blur-sm">
+              <span className="font-medium text-sm">
+                <T>Creating video…</T>
+              </span>
+              <span className="text-white/75 text-xs">
+                <T>Your first cut will open here as soon as it is ready.</T>
+              </span>
+            </div>
+          </HalftoneGlassSquircle>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -90,52 +139,28 @@ function VideoNotice(props: { readonly title: string; readonly children?: React.
   );
 }
 
-function NoVersionsNotice(props: { readonly hasFootage: boolean }) {
+function NoVersionsNotice(props: { readonly video: ThreadVideo; readonly hasFootage: boolean }) {
   const gt = useGT();
-  return (
-    <VideoNotice title={gt`No versions yet`}>
-      <EmptyDescription>
-        {props.hasFootage ? (
-          <T>Ask for a reel in the chat. The first cut opens here.</T>
-        ) : (
-          <T>Put your footage in media/main, then ask for a reel in the chat.</T>
-        )}
-      </EmptyDescription>
-    </VideoNotice>
-  );
-}
-
-function SetupNotice(props: VideoStagePanelProps) {
-  const gt = useGT();
-  const m = useMessages();
-  const { environmentId } = props.threadRef;
-  const setup = useAtomCommand(videoEnvironment.setup, { reportFailure: false });
-  const canSetup = useAtomValue(videoEnvironment.setup.permissionAtom(environmentId));
-  const [busy, setBusy] = useState(false);
-  const onSetup = async () => {
-    setBusy(true);
-    const result = await setup({ environmentId, input: { cwd: props.cwd } });
-    setBusy(false);
-    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title: gt`Could not set up the video project`,
-        description: thrownErrorMessage(squashAtomCommandFailure(result), m) ?? "",
-      }),
+  const { environmentId, input } = props.video.target;
+  const media = useMediaImport(environmentId, input.cwd);
+  if (props.hasFootage) {
+    return (
+      <VideoNotice title={gt`No versions yet`}>
+        <EmptyDescription>
+          <T>Say in the chat what you want. The first cut opens here.</T>
+        </EmptyDescription>
+      </VideoNotice>
     );
-  };
+  }
   return (
-    <VideoNotice title={gt`Make videos in this project`}>
+    <VideoNotice title={gt`No footage yet`}>
       <EmptyDescription>
-        <T>
-          This adds a media folder for footage, cutaways and references. Agents then cut, restyle
-          and export vertical videos from it.
-        </T>
+        <T>Add your clips here, or attach them to a message.</T>
       </EmptyDescription>
       <EmptyContent>
-        <Button disabled={busy || !canSetup} onClick={() => void onSetup()}>
-          <T>Set up video project</T>
+        <Button disabled={!media.canImport} onClick={() => media.pick("main")}>
+          <UploadIcon />
+          {media.uploading ? `${Math.round(media.uploading.progress * 100)}%` : <T>Add clips</T>}
         </Button>
       </EmptyContent>
     </VideoNotice>
