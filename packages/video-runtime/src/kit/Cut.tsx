@@ -1,7 +1,8 @@
 import type { PlacedCutaway, PlacedSegment, VideoZoom } from "@t3tools/contracts/video";
 import type { CSSProperties } from "react";
-import { AbsoluteFill, Img, OffthreadVideo, Sequence } from "remotion";
+import { AbsoluteFill, Img, OffthreadVideo, Sequence, useRemotionEnvironment } from "remotion";
 import { useLook, useMsToFrame, useTimeMs } from "./context.ts";
+import { FollowingVideo, useLeader } from "./FollowingVideo.tsx";
 import { cutawayClipKey, personClipKey, segmentClipKey, type MediaFile } from "./media.ts";
 
 export type CutProps = {
@@ -69,7 +70,7 @@ function Segments({
             zoom={segment.zoom}
             lengthMs={lengthMs}
             muted={cutout}
-            transparent={cutout}
+            {...(cutout ? { follows: segment.id } : { leads: segment.id })}
           />
         </AbsoluteFill>
       </Sequence>
@@ -109,7 +110,8 @@ type FootageProps = {
   zoom: VideoZoom;
   lengthMs: number;
   muted?: boolean;
-  transparent?: boolean;
+  leads?: string;
+  follows?: string;
 };
 
 function Footage({
@@ -119,10 +121,14 @@ function Footage({
   zoom,
   lengthMs,
   muted = false,
-  transparent = false,
+  leads,
+  follows,
 }: FootageProps) {
   const toFrame = useMsToFrame();
-  const scale = zoomAt(zoom, useTimeMs(), lengthMs);
+  const timeMs = useTimeMs();
+  const scale = zoomAt(zoom, timeMs, lengthMs);
+  const { isRendering } = useRemotionEnvironment();
+  const box = useLeader(leads);
   if (!file) return null;
   const trimBefore = toFrame(sourceStartMs - (file.startsAtMs ?? 0));
   const style: CSSProperties = {
@@ -133,6 +139,7 @@ function Footage({
   };
   return (
     <div
+      ref={box}
       style={{
         width: "100%",
         height: "100%",
@@ -141,12 +148,19 @@ function Footage({
     >
       {file.kind === "image" ? (
         <Img src={file.url} style={style} />
+      ) : follows !== undefined && !isRendering ? (
+        <FollowingVideo
+          segmentId={follows}
+          file={file}
+          sourceMs={sourceStartMs + timeMs}
+          style={style}
+        />
       ) : (
         <OffthreadVideo
           src={file.url}
           {...(trimBefore > 0 ? { trimBefore } : {})}
           muted={muted}
-          transparent={transparent}
+          transparent={follows !== undefined}
           style={style}
         />
       )}
