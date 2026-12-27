@@ -365,7 +365,8 @@ const make = Effect.gen(function* () {
     if (!compiledLook.ok) return yield* invalid(`look: ${compiledLook.error}`);
     const compiled = compileTimeline(spec, yield* sourcesOf(root, spec));
     if (!compiled.ok) return yield* invalid(`timeline:\n${compiled.issues.join("\n")}`);
-    return { parentVersion, spec, look, design, timeline: compiled.timeline };
+    const styleCoords = draft.styleCoords ?? base?.meta.styleCoords ?? null;
+    return { parentVersion, spec, look, design, styleCoords, timeline: compiled.timeline };
   });
 
   const checkVersion: VideoStudio["Service"]["checkVersion"] = (root, draft) =>
@@ -385,7 +386,10 @@ const make = Effect.gen(function* () {
     "VideoStudio.writeVersion",
   )(
     function* (root, draft) {
-      const { parentVersion, spec, look, design, timeline } = yield* compileDraft(root, draft);
+      const { parentVersion, spec, look, design, styleCoords, timeline } = yield* compileDraft(
+        root,
+        draft,
+      );
       const marks = yield* Effect.forEach(draft.markIds ?? [], (id) => readMark(root, id));
       yield* ensureLayout(root);
       const meta: VideoVersionMeta = {
@@ -393,7 +397,7 @@ const make = Effect.gen(function* () {
         parentVersion,
         lookSha: yield* storeCode(root, look),
         designSha: yield* storeCode(root, design),
-        styleCoords: draft.styleCoords ?? null,
+        styleCoords,
         createdAt: DateTime.formatIso(yield* DateTime.now),
         summary: draft.summary,
       };

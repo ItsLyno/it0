@@ -2,6 +2,9 @@ import type { VideoWord } from "@t3tools/contracts/video";
 import type { CaptionStyle, Color, KitStyle } from "./style.ts";
 
 const PAUSE_BREAK_MS = 600;
+const CAPTION_WIDTH = 900;
+const UPPER_WIDTH = 0.68;
+const MIXED_WIDTH = 0.56;
 const HOLD_AFTER_PAGE_MS = 400;
 const SENTENCE_END = /[.!?…]$/;
 const RISE_MS = 220;
@@ -19,16 +22,19 @@ export type CaptionView = {
   scale: number;
 };
 
-export function paginate(words: readonly VideoWord[], maxWords: number): VideoWord[][] {
+type PageLimits = { words: number; lines?: number; charsPerLine?: number };
+
+export function paginate(words: readonly VideoWord[], limits: PageLimits): VideoWord[][] {
   const pages: VideoWord[][] = [];
   let page: VideoWord[] = [];
   for (const word of words) {
     const previous = page[page.length - 1];
     const breakHere =
       previous !== undefined &&
-      (page.length >= maxWords ||
+      (page.length >= limits.words ||
         SENTENCE_END.test(previous.text) ||
-        word.startMs - previous.endMs > PAUSE_BREAK_MS);
+        word.startMs - previous.endMs > PAUSE_BREAK_MS ||
+        lineCount([...page, word], limits.charsPerLine) > (limits.lines ?? 1));
     if (breakHere) {
       pages.push(page);
       page = [];
@@ -39,14 +45,33 @@ export function paginate(words: readonly VideoWord[], maxWords: number): VideoWo
   return pages;
 }
 
+function lineCount(words: readonly VideoWord[], charsPerLine = Number.POSITIVE_INFINITY): number {
+  let lines = 1;
+  let used = 0;
+  for (const { text } of words) {
+    if (used > 0 && used + 1 + text.length > charsPerLine) {
+      lines += 1;
+      used = text.length;
+    } else {
+      used += (used > 0 ? 1 : 0) + text.length;
+    }
+  }
+  return lines;
+}
+
 export function captionView(
   words: readonly VideoWord[],
   timeMs: number,
   tokens: KitStyle,
 ): CaptionView | undefined {
   const style = tokens.captionStyle;
-  const wordsPerPage = style.layout === "word" ? 1 : tokens.guardrails.maxCaptionLines * 3;
-  const page = visiblePage(paginate(words, wordsPerPage), timeMs);
+  const lines = tokens.guardrails.maxCaptionLines;
+  const letterWidth = style.size * (style.textCase === "upper" ? UPPER_WIDTH : MIXED_WIDTH);
+  const limits =
+    style.layout === "word"
+      ? { words: 1 }
+      : { words: lines * 3, lines, charsPerLine: Math.floor(CAPTION_WIDTH / letterWidth) };
+  const page = visiblePage(paginate(words, limits), timeMs);
   if (!page?.[0]) return undefined;
   const active = page.reduce((found, word, i) => (word.startMs <= timeMs ? i : found), 0);
   const shown = page.map((word, i) => {

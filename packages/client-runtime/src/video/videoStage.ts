@@ -13,19 +13,24 @@ export type FilmstripTile = {
 
 /** The source frames that fill a strip of `count` tiles, in the order the cut plays them. */
 export function filmstripTiles(
-  timeline: Pick<CompositionTimeline, "segments" | "durationMs">,
+  timeline: Pick<CompositionTimeline, "segments" | "cutaways" | "durationMs">,
   filmstrips: Readonly<Record<string, VideoFilmstrip | null>>,
   count: number,
 ): ReadonlyArray<FilmstripTile | null> {
   return Array.from({ length: count }, (_, index) => {
     const timeMs = ((index + 0.5) / count) * timeline.durationMs;
+    const cutaway = timeline.cutaways.findLast(
+      ({ layout, startMs, endMs }) =>
+        layout === "fullscreen" && startMs <= timeMs && timeMs < endMs,
+    );
     const segment = timeline.segments.findLast(({ atMs }) => atMs <= timeMs);
-    const strip = segment && filmstrips[segment.mediaKey];
-    if (!segment || !strip) return null;
-    const sourceMs = segment.sourceStartMs + timeMs - segment.atMs;
+    const shown = cutaway ?? segment;
+    const strip = shown && filmstrips[shown.mediaKey];
+    if (!shown || !strip) return null;
+    const sourceMs = shown.sourceStartMs + timeMs - ("atMs" in shown ? shown.atMs : shown.startMs);
     const frame = Math.min(strip.frames - 1, Math.floor(sourceMs / strip.intervalMs));
     return {
-      mediaKey: segment.mediaKey,
+      mediaKey: shown.mediaKey,
       column: frame % strip.columns,
       row: Math.floor(frame / strip.columns),
     };

@@ -83,7 +83,11 @@ it.layer(layerStudio)("VideoStudio", (it) => {
   it.effect("a new version answers its marks and leaves the earlier one as it was", () =>
     Effect.gen(function* () {
       const { root, studio } = yield* inProject;
-      yield* studio.writeVersion(root, { summary: "first", spec });
+      yield* studio.writeVersion(root, {
+        summary: "first",
+        spec,
+        styleCoords: { pace: 0.9, effects: 0.9 },
+      });
       const first = yield* studio.readVersion(root, 1);
       const added = yield* studio.addMark(root, mark);
 
@@ -94,7 +98,11 @@ it.layer(layerStudio)("VideoStudio", (it) => {
       });
 
       expect(added.mark.spokenWord).toBe("Привет");
-      expect(second.meta).toMatchObject({ version: 2, parentVersion: 1 });
+      expect(second.meta).toMatchObject({
+        version: 2,
+        parentVersion: 1,
+        styleCoords: { pace: 0.9, effects: 0.9 },
+      });
       expect(yield* studio.readVersion(root, 1)).toEqual(first);
       expect(yield* studio.readVersion(root, 2)).toMatchObject({
         spec,

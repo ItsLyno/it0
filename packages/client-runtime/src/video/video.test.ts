@@ -29,23 +29,39 @@ it("other annotations are not video marks", () => {
   expect(parseVideoMarkUrl("t3-video-mark://v1?kind=box&markId=m1&timeMs=0&x=0")).toBeNull();
 });
 
-it("the filmstrip follows the cut, not the source", () => {
+it("the filmstrip shows what the cut plays: segments under fullscreen cutaways", () => {
   const segment = { mediaKey: "media/main/a.mp4", cropCenterXPermille: 500 };
   const zoom = { fromPermille: 1_000, toPermille: 1_000 };
   const tiles = filmstripTiles(
     {
-      durationMs: 2_000,
+      durationMs: 3_000,
+      cutaways: [
+        {
+          id: "c",
+          mediaKey: "media/b-roll/b.mp4",
+          layout: "fullscreen",
+          sourceStartMs: 1_000,
+          startMs: 2_000,
+          endMs: 3_000,
+          rect: { x: 0, y: 0, width: 1080, height: 1920 },
+          zoom,
+        },
+      ],
       segments: [
         { ...segment, zoom, id: "a", sourceStartMs: 10_000, sourceEndMs: 11_000, atMs: 0 },
-        { ...segment, zoom, id: "b", sourceStartMs: 0, sourceEndMs: 1_000, atMs: 1_000 },
+        { ...segment, zoom, id: "b", sourceStartMs: 0, sourceEndMs: 2_000, atMs: 1_000 },
       ],
     },
-    { "media/main/a.mp4": { intervalMs: 500, frames: 30, columns: 20, rows: 2 } },
-    2,
+    {
+      "media/main/a.mp4": { intervalMs: 500, frames: 30, columns: 20, rows: 2 },
+      "media/b-roll/b.mp4": { intervalMs: 500, frames: 6, columns: 20, rows: 1 },
+    },
+    3,
   );
 
   expect(tiles).toEqual([
     { mediaKey: "media/main/a.mp4", column: 1, row: 1 },
     { mediaKey: "media/main/a.mp4", column: 1, row: 0 },
+    { mediaKey: "media/b-roll/b.mp4", column: 3, row: 0 },
   ]);
 });
