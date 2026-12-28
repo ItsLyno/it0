@@ -563,6 +563,10 @@ export default defineConfig({
     },
     overrides: [
       {
+        files: ["packages/video-runtime/styles/**"],
+        rules: { "react/no-array-index-key": "off" },
+      },
+      {
         files: [
           "**/*.{test,spec,story,testkit}.{ts,tsx}",
           "**/{test,tests,testkit,testing,fixtures}/**",

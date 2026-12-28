@@ -820,6 +820,83 @@
           "copyrights": ["Copyright (c) Microsoft Corporation"]
         }
       ]
+    },
+    {
+      "name": "@remotion/studio",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Jonny Burger"]
+      }
+    },
+    {
+      "name": "@remotion/captions",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Jonny Burger"]
+      }
+    },
+    {
+      "name": "@remotion/codemods",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Jonny Burger"]
+      }
+    },
+    {
+      "name": "@remotion/studio-shared",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Jonny Burger"]
+      }
+    },
+    {
+      "name": "@remotion/elevenlabs",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Jonny Burger"]
+      }
+    },
+    {
+      "name": "@remotion/openai-whisper",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Jonny Burger"]
+      }
+    },
+    {
+      "name": "@remotion/licensing",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Jonny Burger"]
+      }
+    },
+    {
+      "name": "@remotion/streaming",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Jonny Burger"]
+      }
+    },
+    {
+      "name": "@remotion/timeline-utils",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Jonny Burger"]
+      }
+    },
+    {
+      "name": "@remotion/zod-types",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Jonny Burger"]
+      }
+    },
+    {
+      "name": "esrecurse",
+      "generatedNotice": {
+        "licenseId": "BSD-2-Clause",
+        "copyrights": ["Copyright (C) 2014 Yusuke Suzuki and other contributors."]
+      }
     }
   ]
 }
