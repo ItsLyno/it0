@@ -830,12 +830,12 @@ jobs:
         run: |
           {
             echo 'files<<EOF'
-            printf 'release-assets/T3-Code-*arm64.%s\n' dmg zip
-            echo 'release-assets/T3-Code-*x64.exe'
+            printf 'release-assets/{it0base,T3-Code}-*-arm64.%s\n' dmg zip
+            echo 'release-assets/{it0base,T3-Code}-*-x64.exe'
             printf 'release-assets/t3-*%s\n' -darwin-arm64.tar.gz -linux-x64.tar.gz -win32-x64.zip
             if [[ "${{ needs.preflight.outputs.release_channel }}" != "preview" ]]; then
-              printf 'release-assets/T3-Code-*arm64.%s.blockmap\n' dmg zip
-              echo 'release-assets/T3-Code-*x64.exe.blockmap'
+              printf 'release-assets/{it0base,T3-Code}-*-arm64.%s.blockmap\n' dmg zip
+              echo 'release-assets/{it0base,T3-Code}-*-x64.exe.blockmap'
               if [[ "${{ needs.preflight.outputs.release_channel }}" == "nightly" ]]; then
                 echo 'release-assets/nightly-mac.yml'
                 echo 'release-assets/nightly.yml'

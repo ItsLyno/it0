@@ -317,6 +317,32 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       }),
   );
 
+  it.effect("uses the it0base name for macOS and Windows installers", () =>
+    Effect.gen(function* () {
+      const mac = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "0.1.0",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      const win = yield* createBuildConfig(
+        "win",
+        "nsis",
+        "0.1.0",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+
+      assert.equal(mac.artifactName, "it0base-${version}-${arch}.${ext}");
+      assert.equal(win.artifactName, mac.artifactName);
+    }),
+  );
+
   it.effect("omits update feeds for pull request preview builds", () =>
     Effect.gen(function* () {
       const preview = yield* createBuildConfig(
