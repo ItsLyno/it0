@@ -181,7 +181,7 @@ async function publishRelease({
   // A public release is never changed: people are downloading its files, and a rebuilt one
   // would not match the checksums already published. Android apps are optional extras.
   if (found && !found.draft) {
-    if (found.target_commitish !== target) {
+    if (target && found.target_commitish !== target) {
       throw new Error(`${tag} is already public from ${found.target_commitish}, not ${target}.`);
     }
     const missing = (await missingAssets(found.id)).filter(([name]) => !name.endsWith(".apk"));
