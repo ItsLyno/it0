@@ -611,7 +611,7 @@ jobs:
       update_repository: ${{ needs.preflight.outputs.release_repository }}
       bundle_job: Build JS bundle
       label: macOS arm64
-      runner: macos-15
+      runner: macos-26
       platform: mac
       target: dmg
       arch: arm64
