@@ -122,7 +122,7 @@ export const executableLinkPath = (
   applicationsDir: string,
   desktopEntryName: string,
   join: (...segments: ReadonlyArray<string>) => string,
-): string => join(applicationsDir, "..", desktopEntryName.replace(/\.desktop$/u, ""), "t3code");
+): string => join(applicationsDir, "..", desktopEntryName.replace(/\.desktop$/u, ""), "it0base");
 
 const shellWord = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
 

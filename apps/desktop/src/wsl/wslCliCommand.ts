@@ -24,7 +24,7 @@ const LAUNCHER = [
   'export T3CODE_CLI_PATH="$0"',
   EXPAND_T3_HOME_LINE,
   // Exec the resolved folder: pruning keeps a runtime only while a process names its real path.
-  `runtime_dir=$(cd -P "\${T3CODE_HOME:-$HOME/.t3}/wsl-runtime/${WSL_RUNTIME_CURRENT_LINK}" 2>/dev/null && pwd -P)`,
+  `runtime_dir=$(cd -P "\${T3CODE_HOME:-$HOME/.it0base}/wsl-runtime/${WSL_RUNTIME_CURRENT_LINK}" 2>/dev/null && pwd -P)`,
   'runtime="$runtime_dir/t3"',
   'if [ -z "$runtime_dir" ] || [ ! -x "$runtime" ]; then',
   '  echo "it0base has not started its server in WSL yet. Open the app once to set up this command." >&2',
