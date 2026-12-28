@@ -12709,5 +12709,14 @@
   "bb1270b2126e33f3": ["On ", ["count"], " environments"],
   "7411bdeb7cecff5d": ["Sign out all other clients on ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Sign out all other clients on ", ["count"], " environments?"],
-  "5effc6199cade99e": ["Links from other machines stop working: ", ["machines"], "."]
+  "5effc6199cade99e": ["Links from other machines stop working: ", ["machines"], "."],
+  "c83e23d36c0ea49e": "Finish in your browser",
+  "d8958d151b0fdba8": "Sign in on the Basalt page. it0base opens by itself when you are done.",
+  "3582bccdcecf42f4": "Sign in to it0base",
+  "ed24f4824e90622c": "it0base uses a Basalt account. If you do not have one, enter your email on the next page and we will create it.",
+  "91af543439b8b2ac": "Open the Basalt page",
+  "f74a5dc913a0327c": "Cancel",
+  "032a769b8e5a34cd": "Continue with Basalt",
+  "1519cf02a73a0b48": "Could not reach Basalt. Check your connection and try again.",
+  "10afce1761259064": "Basalt account"
 }

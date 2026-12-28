@@ -151,6 +151,7 @@
     "./state/connections": "./src/state/connections.ts",
     "./state/entities": "./src/state/entities.ts",
     "./state/filesystem": "./src/state/filesystem.ts",
+    "./state/account": "./src/state/account.ts",
     "./state/video": "./src/state/video.ts",
     "./video-marks": "./src/video/videoMarks.ts",
     "./video-stage": "./src/video/videoStage.ts",

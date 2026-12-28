@@ -181,6 +181,7 @@ import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import * as BasaltAccount from "./account/BasaltAccount.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as VideoStudio from "./video/VideoStudio.ts";
 import {
@@ -3496,6 +3497,7 @@ const layerWsRpc = (
         const threadViewers = yield* ThreadViewers.ThreadViewers;
         const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
+        const basaltAccount = yield* BasaltAccount.BasaltAccount;
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
         const videoStudio = yield* VideoStudio.VideoStudio;
         const workflows = yield* Workflows.Workflows;
@@ -4115,6 +4117,10 @@ const layerWsRpc = (
             videoStudio.exportVersion({ root: cwd, videoId }, version, title).pipe(Effect.asVoid),
           [WS_METHODS.videoCancelExport]: ({ cwd, videoId, version }) =>
             videoStudio.cancelExport({ root: cwd, videoId }, version),
+          [WS_METHODS.accountSubscribe]: () => basaltAccount.subscribe(),
+          [WS_METHODS.accountStartSignIn]: () => basaltAccount.startSignIn(),
+          [WS_METHODS.accountCancelSignIn]: () => basaltAccount.cancelSignIn(),
+          [WS_METHODS.accountSignOut]: () => basaltAccount.signOut(),
           [WS_METHODS.homeWidgetsSubscribe]: (_input) => homeWidgets.subscribeList(),
           [WS_METHODS.homeWidgetsApplyEdits]: (input) =>
             Effect.annotateCurrentSpan({ "home_widget.id": input.id }).pipe(

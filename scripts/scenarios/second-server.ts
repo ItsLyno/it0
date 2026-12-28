@@ -48,6 +48,7 @@ const runSecondServer = Effect.fn("scenario.secondServer")(function* (
       PATH: `${path.join(SECOND_HOME, "bin")}:${hostEnvironment.PATH ?? ""}`,
       HOME: hostEnvironment.HOME,
       T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
+      T3CODE_BASALT_URL: "off",
       ...SCENARIO_MACHINE_ENV,
     },
     onLine: (line) => {

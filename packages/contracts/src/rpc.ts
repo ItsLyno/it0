@@ -499,6 +499,12 @@ import {
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
 import {
+  AccountSignInError,
+  AccountSignInResult,
+  AccountSignOutError,
+  AccountState,
+} from "./account.ts";
+import {
   HomeWidgetApplyEditsInput,
   HomeWidgetApplyEditsResult,
   HomeWidgetDeleteInput,
@@ -748,6 +754,10 @@ export const WS_METHODS = {
   videoAddMark: "video.addMark",
   videoExport: "video.export",
   videoCancelExport: "video.cancelExport",
+  accountSubscribe: "account.subscribe",
+  accountStartSignIn: "account.startSignIn",
+  accountCancelSignIn: "account.cancelSignIn",
+  accountSignOut: "account.signOut",
   homeWidgetsSubscribe: "homeWidgets.subscribe",
   homeWidgetsDelete: "homeWidgets.delete",
   homeWidgetsApplyEdits: "homeWidgets.applyEdits",
@@ -2804,6 +2814,29 @@ const WsVideoCancelExportRpc = Rpc.make(WS_METHODS.videoCancelExport, {
   error: VideoRequestError,
 });
 
+const WsAccountSubscribeRpc = Rpc.make(WS_METHODS.accountSubscribe, {
+  payload: Schema.Struct({}),
+  success: AccountState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsAccountStartSignInRpc = Rpc.make(WS_METHODS.accountStartSignIn, {
+  payload: Schema.Struct({}),
+  success: AccountSignInResult,
+  error: Schema.Union([AccountSignInError, EnvironmentAuthorizationError]),
+});
+
+const WsAccountCancelSignInRpc = Rpc.make(WS_METHODS.accountCancelSignIn, {
+  payload: Schema.Struct({}),
+  error: EnvironmentAuthorizationError,
+});
+
+const WsAccountSignOutRpc = Rpc.make(WS_METHODS.accountSignOut, {
+  payload: Schema.Struct({}),
+  error: Schema.Union([AccountSignOutError, EnvironmentAuthorizationError]),
+});
+
 const WsHomeWidgetsSubscribeRpc = Rpc.make(WS_METHODS.homeWidgetsSubscribe, {
   payload: HomeWidgetListInput,
   success: HomeWidgetListResult,
@@ -3002,6 +3035,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsVideoAddMarkRpc,
   WsVideoExportRpc,
   WsVideoCancelExportRpc,
+  WsAccountSubscribeRpc,
+  WsAccountStartSignInRpc,
+  WsAccountCancelSignInRpc,
+  WsAccountSignOutRpc,
   WsHomeWidgetsSubscribeRpc,
   WsHomeWidgetsDeleteRpc,
   WsHomeWidgetsApplyEditsRpc,

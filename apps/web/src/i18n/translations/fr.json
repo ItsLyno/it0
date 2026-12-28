@@ -13302,5 +13302,14 @@
   "bb1270b2126e33f3": ["Sur ", ["count"], " environnements"],
   "7411bdeb7cecff5d": ["Déconnecter tous les autres clients sur ", ["environment"], " ?"],
   "a3ba97233cdeb61c": ["Déconnecter tous les autres clients sur ", ["count"], " environnements ?"],
-  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."]
+  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."],
+  "c83e23d36c0ea49e": "Terminez dans votre navigateur",
+  "d8958d151b0fdba8": "Connectez-vous sur la page Basalt. it0base s’ouvrira ensuite tout seul.",
+  "3582bccdcecf42f4": "Se connecter à it0base",
+  "ed24f4824e90622c": "it0base utilise un compte Basalt. Si vous n’en avez pas, saisissez votre e-mail sur la page suivante et nous le créerons.",
+  "91af543439b8b2ac": "Ouvrir la page Basalt",
+  "f74a5dc913a0327c": "Annuler",
+  "032a769b8e5a34cd": "Continuer avec Basalt",
+  "1519cf02a73a0b48": "Impossible de joindre Basalt. Vérifiez votre connexion et réessayez.",
+  "10afce1761259064": "Compte Basalt"
 }

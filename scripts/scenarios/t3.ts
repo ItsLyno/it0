@@ -108,7 +108,12 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
       ["apps/server/src/bin.ts", ...args, "--base-dir", home],
       {
         cwd: APP_DIR,
-        env: { PATH: hostEnvironment.PATH, HOME: hostEnvironment.HOME, ...env },
+        env: {
+          PATH: hostEnvironment.PATH,
+          HOME: hostEnvironment.HOME,
+          T3CODE_BASALT_URL: "off",
+          ...env,
+        },
         allowExit,
       },
     );

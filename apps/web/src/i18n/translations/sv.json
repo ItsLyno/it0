@@ -12983,5 +12983,14 @@
   "bb1270b2126e33f3": ["På ", ["count"], " miljöer"],
   "7411bdeb7cecff5d": ["Logga ut alla andra klienter på ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Logga ut alla andra klienter på ", ["count"], " miljöer?"],
-  "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."]
+  "5effc6199cade99e": ["Länkar från andra datorer slutar fungera: ", ["machines"], "."],
+  "c83e23d36c0ea49e": "Slutför i webbläsaren",
+  "d8958d151b0fdba8": "Logga in på Basalt-sidan. it0base öppnas av sig självt när du är klar.",
+  "3582bccdcecf42f4": "Logga in på it0base",
+  "ed24f4824e90622c": "it0base använder ett Basalt-konto. Om du inte har något anger du din e-post på nästa sida så skapar vi det.",
+  "91af543439b8b2ac": "Öppna Basalt-sidan",
+  "f74a5dc913a0327c": "Avbryt",
+  "032a769b8e5a34cd": "Fortsätt med Basalt",
+  "1519cf02a73a0b48": "Det gick inte att nå Basalt. Kontrollera anslutningen och försök igen.",
+  "10afce1761259064": "Basalt-konto"
 }

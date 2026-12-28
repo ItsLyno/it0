@@ -92,6 +92,7 @@ try {
         XDG_DATA_HOME: NodePath.join(home, ".local/share"),
         T3CODE_HOME: t3Home,
         T3CODE_TELEMETRY_ENABLED: "false",
+        T3CODE_BASALT_URL: "off",
         T3CODE_DISABLE_AUTO_UPDATE: "true",
       },
     },

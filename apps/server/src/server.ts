@@ -149,6 +149,7 @@ import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import * as BasaltAccount from "./account/BasaltAccount.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as Ffmpeg from "./video/Ffmpeg.ts";
 import { layerVideoRoutes } from "./video/videoHttp.ts";
@@ -925,7 +926,14 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(SecretCheck.layer),
   Layer.provideMerge(SecretResolver.layer),
   // Above the settings it writes when a theme is applied.
-  Layer.provideMerge(Layer.mergeAll(EnvironmentTheme.layer, HomeWidgets.layer, layerVideo)),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      BasaltAccount.layer.pipe(Layer.provide(ServerSecretStore.layer)),
+      EnvironmentTheme.layer,
+      HomeWidgets.layer,
+      layerVideo,
+    ),
+  ),
   Layer.provideMerge(layerServerSettings),
   Layer.provideMerge(layerSourceControlProviderRegistry),
   Layer.provideMerge(layerGit),

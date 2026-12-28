@@ -50,6 +50,18 @@ model.
   Stored grants are never expanded when scopes split. Auth responses preserve legacy `scopes`
   alongside exact `permissions` so older clients and servers stay compatible.
 
+## Basalt account
+
+People sign in to it0base with a Basalt account, held by the server rather than by each client
+([`BasaltAccount`](../../apps/server/src/account/BasaltAccount.ts)). It says who the person is and
+grants nothing in the environment: pairing and scopes stay the only access control, and the
+sign-in page is a client gate, not a security boundary.
+
+- The server polls Basalt for the code instead of taking a callback, because the browser that signs
+  in may be on another machine and cannot reach the server's loopback address.
+- Only Basalt rejecting the session signs a person out. When Basalt cannot be reached the last known
+  account stays, so its outage does not lock people out of their work.
+
 ## Non-standard principals
 
 - **Guest links are not sessions.** [GuestShareService](../../apps/server/src/guest/GuestShareService.ts)
