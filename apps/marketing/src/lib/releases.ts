@@ -1,85 +1,71 @@
-const REPO = "pingdotgg/t3code";
-
+export const REPO = "ItsLyno/it0";
 export const RELEASES_URL = `https://github.com/${REPO}/releases`;
-export const NIGHTLY_RELEASES_URL = `${RELEASES_URL}?q=nightly&expanded=true`;
 
 const LATEST_API_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
-// GitHub's latest endpoint excludes prereleases; the newest nightly comes from the ordered release list.
 const LIST_API_URL = `https://api.github.com/repos/${REPO}/releases?per_page=10`;
-
-export type ReleaseChannel = "stable" | "nightly";
-
-export function withChannel(href: string, channel: ReleaseChannel): string {
-  const url = new URL(href, "https://t3.codes");
-  if (channel === "nightly") url.searchParams.set("channel", "nightly");
-  else url.searchParams.delete("channel");
-  return `${url.pathname}${url.search}${url.hash}`;
-}
+const CACHE_KEY = "it0-latest-release";
 
 export interface ReleaseAsset {
-  name: string;
-  browser_download_url: string;
+  readonly name: string;
+  readonly browser_download_url: string;
 }
 
 export interface Release {
-  tag_name: string;
-  html_url: string;
-  published_at: string;
-  assets: ReleaseAsset[];
-}
-
-function cacheKey(channel: ReleaseChannel) {
-  return `t3code-${channel}-release`;
+  readonly tag_name: string;
+  readonly html_url: string;
+  readonly published_at: string;
+  readonly draft?: boolean;
+  readonly assets: readonly ReleaseAsset[];
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`GitHub API responded ${response.status}`);
-  return response.json();
+  return response.json() as Promise<T>;
 }
 
-async function fetchStable(): Promise<Release> {
-  return fetchJson(LATEST_API_URL);
-}
-
-async function fetchNightly(): Promise<Release> {
+async function fetchNewestPublishedRelease(): Promise<Release> {
   const list = await fetchJson<Release[]>(LIST_API_URL);
-  const nightly = Array.isArray(list)
-    ? list.find((release) => release.tag_name?.includes("-nightly."))
-    : undefined;
-  if (!nightly) throw new Error("No nightly release in the latest page");
-  return nightly;
+  const published = Array.isArray(list) ? list.find((item) => !item.draft) : undefined;
+  if (!published) throw new Error("No published release found");
+  return published;
 }
 
-export async function fetchLatestRelease(channel: ReleaseChannel = "stable"): Promise<Release> {
-  const key = cacheKey(channel);
+export async function fetchLatestRelease(): Promise<Release> {
   let cached: string | null = null;
   try {
-    cached = sessionStorage.getItem(key);
+    cached = sessionStorage.getItem(CACHE_KEY);
   } catch {}
-  if (cached) return JSON.parse(cached);
+  if (cached) return JSON.parse(cached) as Release;
 
-  const data = channel === "nightly" ? await fetchNightly() : await fetchStable();
+  const response = await fetch(LATEST_API_URL);
+  let release: Release;
+  if (response.status === 404) {
+    release = await fetchNewestPublishedRelease();
+  } else if (!response.ok) {
+    throw new Error(`GitHub API responded ${response.status}`);
+  } else {
+    release = (await response.json()) as Release;
+  }
 
-  if (data?.assets) {
+  if (release?.assets) {
     try {
-      sessionStorage.setItem(key, JSON.stringify(data));
+      sessionStorage.setItem(CACHE_KEY, JSON.stringify(release));
     } catch {}
   }
 
-  return data;
+  return release;
 }
 
-// A load superseded by a newer one resolves undefined, even for the same channel.
-export function createLatestReleaseLoader() {
-  let latest = 0;
-  return async (channel: ReleaseChannel): Promise<Release | undefined> => {
-    const load = ++latest;
-    try {
-      const release = await fetchLatestRelease(channel);
-      return load === latest ? release : undefined;
-    } catch (error) {
-      if (load === latest) throw error;
-    }
-  };
+export function matchReleaseAsset(assets: readonly ReleaseAsset[], suffix: string): string | null {
+  const normalized = suffix.toLowerCase();
+  const match = assets.find((asset) => {
+    const name = asset.name.toLowerCase();
+    return (
+      name.endsWith(`-${normalized}`) ||
+      name.endsWith(`_${normalized}`) ||
+      name.endsWith(normalized)
+    );
+  });
+  return match?.browser_download_url ?? null;
 }

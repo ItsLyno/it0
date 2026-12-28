@@ -1,0 +1,7 @@
+{
+  "hosting": {
+    "target": "marketing",
+    "public": "apps/marketing/dist",
+    "ignore": ["**/.*", "**/node_modules/**"]
+  }
+}

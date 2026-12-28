@@ -1,0 +1,13 @@
+{
+  "projects": {},
+  "targets": {
+    "it0-landing-web": {
+      "hosting": {
+        "marketing": [
+          "it0base"
+        ]
+      }
+    }
+  },
+  "etags": {}
+}

@@ -1,0 +1,14 @@
+.git
+.gitignore
+.astro/
+node_modules/
+src/
+public/
+*.mjs
+*.ts
+*.json
+*.sh
+!dist/
+!dist/**
+!Dockerfile
+!nginx.conf
