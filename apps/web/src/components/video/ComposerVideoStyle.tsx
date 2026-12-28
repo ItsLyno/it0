@@ -1,35 +1,31 @@
-import { videoLearnRequest } from "@t3tools/client-runtime/video-stage";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react";
 import { SwatchBookIcon } from "lucide-react";
 
-import { type ComposerThreadTarget, useComposerDraftStore } from "../../composerDraftStore";
 import { useEnvironmentQuery } from "../../state/query";
 import { videoEnvironment } from "../../state/video";
 import { useVideoStyles } from "../../videoStylesStore";
 import { ComposerControl, ComposerControlIcon } from "../chat/ComposerControl";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Spinner } from "../ui/spinner";
 import { useThreadVideo } from "./useThreadVideo";
-import { type ReferenceSource, useStyleUrl, VideoStylesDialog } from "./VideoStylesDialog";
+import { useStyleUrl, VideoStylesDialog } from "./VideoStylesDialog";
 
 export function ComposerVideoStyle(props: {
   readonly threadRef: ScopedThreadRef;
-  readonly composerTarget: ComposerThreadTarget;
+  readonly projectId?: ProjectId | undefined;
+  readonly isServerThread?: boolean | undefined;
 }) {
-  const { environmentId } = props.threadRef;
+  const { environmentId, threadId } = props.threadRef;
   const gt = useGT();
   const styles = useVideoStyles(props.threadRef);
   const video = useThreadVideo(props.threadRef);
-  const { data } = useEnvironmentQuery(
-    styles.chosen === null ? null : videoEnvironment.styles({ environmentId, input: {} }),
-  );
+  const { data } = useEnvironmentQuery(videoEnvironment.styles({ environmentId, input: {} }));
   const url = useStyleUrl(environmentId);
   const style = data?.styles.find(({ id }) => id === styles.chosen);
+  const isLearning = data?.learning.some(({ status }) => status === "learning") ?? false;
   const poster = url(style?.posterUrl ?? null);
-  const learn = (source: ReferenceSource) => {
-    useComposerDraftStore.getState().setPrompt(props.composerTarget, videoLearnRequest(source));
-    styles.setOpen(false);
-  };
   return (
     <>
       <SharedTooltipTrigger
@@ -43,7 +39,9 @@ export function ComposerVideoStyle(props: {
         }
         label={gt`Video style`}
       >
-        {poster ? (
+        {isLearning ? (
+          <Spinner size="xs" />
+        ) : poster ? (
           <img src={poster} alt="" className="size-4 rounded-sm object-cover" />
         ) : (
           <ComposerControlIcon icon={SwatchBookIcon} size="xs" />
@@ -55,10 +53,11 @@ export function ComposerVideoStyle(props: {
       {styles.isOpen ? (
         <VideoStylesDialog
           environmentId={environmentId}
+          threadId={props.isServerThread ? threadId : undefined}
+          projectId={props.projectId}
           cwd={video?.target.input.cwd ?? null}
           current={styles.chosen}
           onPick={styles.choose}
-          onLearn={learn}
           onClose={() => styles.setOpen(false)}
         />
       ) : null}

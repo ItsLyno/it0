@@ -51,11 +51,17 @@ export function createVideoEnvironmentAtoms<R, E>(
       label: "environment-data:video:export",
       tag: WS_METHODS.videoExport,
     }),
-    styles: createEnvironmentRpcQueryAtomFamily(runtime, {
+    styles: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:video:styles",
-      tag: WS_METHODS.videoListStyles,
-      staleTimeMs: 0,
-      refreshIntervalMs: SIGNED_MEDIA_STALE_MS,
+      tag: WS_METHODS.videoSubscribeStyles,
+    }),
+    learnStyle: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:video:learn-style",
+      tag: WS_METHODS.videoLearnStyle,
+    }),
+    dismissLearningStyle: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:video:dismiss-learning-style",
+      tag: WS_METHODS.videoDismissLearningStyle,
     }),
     removeStyle: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:video:remove-style",

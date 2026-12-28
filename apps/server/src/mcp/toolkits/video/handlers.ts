@@ -1,5 +1,6 @@
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { VideoError, VideoPause, VideoWord } from "@t3tools/contracts/video";
+import { SFX_CATALOG } from "@t3tools/video-runtime/media";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -106,6 +107,13 @@ export const layer = McpToolAccess.toLayer(VideoToolkit, {
         })),
       ),
     ),
+  ),
+  video_list_sfx: McpToolAccess.readsAsCaller(({ category }) =>
+    Effect.succeed({
+      sounds: SFX_CATALOG.filter(
+        (entry) => category === undefined || entry.category === category,
+      ).map(({ file: _, ...item }) => item),
+    }),
   ),
   video_read_style: McpToolAccess.readsAsCaller(({ style }) =>
     withStyles((styles) => styles.read(style)),

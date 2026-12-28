@@ -8,6 +8,8 @@ import {
   VideoMediaKey,
   VideoPause,
   VideoProbe,
+  VideoSfxCategory,
+  VideoSfxItem,
   VideoStage,
   VideoStory,
   VideoStyle,
@@ -159,6 +161,21 @@ const ListStylesTool = Tool.make("video_list_styles", {
   success: Schema.Struct({ styles: Schema.Array(VideoStyle) }),
 })
   .annotate(Tool.Title, "List video styles")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const ListSfxTool = Tool.make("video_list_sfx", {
+  ...shared,
+  description:
+    "List the built-in CC0 sound effects (whooshes, clicks, pops, impacts, risers, notifications, errors, glitches, typing, camera shutters, paper rips) with their durations and peak syncMs. Use these IDs in timeline.sfx.",
+  parameters: Schema.Struct({
+    category: Schema.optionalKey(VideoSfxCategory),
+  }),
+  success: Schema.Struct({ sounds: Schema.Array(VideoSfxItem) }),
+})
+  .annotate(Tool.Title, "List sound effects")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
@@ -347,6 +364,7 @@ export const VideoToolkit = Toolkit.make(
   ListVersionsTool,
   ReadVersionTool,
   ListStylesTool,
+  ListSfxTool,
   ReadStyleTool,
   StudyReferenceTool,
   SaveStyleTool,

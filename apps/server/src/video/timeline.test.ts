@@ -1,5 +1,10 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { VideoProbe, VideoTimelineSpec, VideoTranscript } from "@t3tools/contracts/video";
+import { SFX_CATALOG, soundDurationMs, soundSyncMs } from "@t3tools/video-runtime/media";
 import { expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
 import { clipWordsToSpeech, compileTimeline, outputWordAt } from "./timeline.ts";
 
@@ -680,6 +685,53 @@ it("rejects unavailable music and effects without an audible position", () => {
     }),
   ).toHaveLength(2);
 });
+
+it.effect("supports curated catalog SFX, peak alignment, volume, and bundled audio files", () =>
+  Effect.gen(function* () {
+    const result = compileTimeline(
+      {
+        segments: [lostSegment],
+        sfx: [
+          { sound: "ui-click", segment: "s1", word: 2, volume: 0.5 },
+          { sound: "reverse-whoosh", startMs: 2_000, align: "peak", volume: 0.7 },
+          { sound: "sliding-trailer-whoosh", startMs: 100, align: "peak" },
+        ],
+      },
+      sources,
+    );
+    if (!result.ok) throw new Error(result.issues.join());
+    const word2Start = result.timeline.words[2]!.startMs;
+    expect(result.timeline.sfx).toEqual([
+      {
+        sound: "ui-click",
+        startMs: word2Start,
+        endMs: Math.min(result.timeline.durationMs, word2Start + soundDurationMs["ui-click"]),
+        volume: 0.5,
+      },
+      {
+        sound: "reverse-whoosh",
+        startMs: 2_000 - soundSyncMs["reverse-whoosh"],
+        endMs: Math.min(
+          result.timeline.durationMs,
+          2_000 - soundSyncMs["reverse-whoosh"] + soundDurationMs["reverse-whoosh"],
+        ),
+        volume: 0.7,
+      },
+      {
+        sound: "sliding-trailer-whoosh",
+        startMs: 0,
+        endMs: Math.min(result.timeline.durationMs, soundDurationMs["sliding-trailer-whoosh"]),
+      },
+    ]);
+
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const sfxDir = path.resolve(import.meta.dirname, "../../../../packages/video-runtime/sfx");
+    for (const entry of SFX_CATALOG) {
+      expect(yield* fs.exists(path.join(sfxDir, entry.file))).toBe(true);
+    }
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
 
 it("automatically separates the speaker in depth styles without changing the saved cut", () => {
   const spec = { segments: [lostSegment] };

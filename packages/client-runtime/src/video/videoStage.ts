@@ -107,6 +107,38 @@ export function videoStyleRequest(input: {
   return `Make v${input.version + 1} from v${input.version} in the "${styleLabel(input.coords)}" style: styleCoords pace ${pace} (0 calmer, 1 faster), effects ${effects} (0 fewer, 1 more). Keep the story and the words; change the cut and the look to match.`;
 }
 
+const VIDEO_STYLE_NOTE_SUFFIX =
+  /\r?\n\r?\nVideo style: [a-z0-9][a-z0-9_-]* \(video_read_style\)\s*$/u;
+
+const INTERNAL_VIDEO_FINISH =
+  /^Build the final video from the rough cut v\d+: stage final, baseVersion \d+\. Keep its story, opening and order; change its words only to finish a thought it breaks off\. Add scenes that show what the key phrases mean, titles and b-roll where the footage fits\. (?:Choose the style from video_list_styles that fits this story and say why\.|Pass style: "[a-z0-9][a-z0-9_-]*" to video_write_version; read it first with video_read_style and follow its rules\.)$/u;
+
+const INTERNAL_VIDEO_RESTYLE =
+  /^Make v\d+ from v\d+ with style: "[a-z0-9][a-z0-9_-]*" in video_write_version; read it first with video_read_style and follow its rules\. Keep the story, the words and what the graphics say; redraw the scenes in this style\.$/u;
+
+const INTERNAL_VIDEO_STYLE_COORDS =
+  /^Make v\d+ from v\d+ in the "[^"]+" style: styleCoords pace \d+\.\d{2} \(0 calmer, 1 faster\), effects \d+\.\d{2} \(0 fewer, 1 more\)\. Keep the story and the words; change the cut and the look to match\.$/u;
+
+const INTERNAL_VIDEO_LEARN =
+  /^Learn the style of this video and save it to my styles: \S+\r?\nStart with video_guide, "Learn a style"\. Take layout, type, colour, materials and motion; leave its people, logos and words\.$/u;
+
+export function stripVideoStyleNote(text: string): string {
+  return text.replace(VIDEO_STYLE_NOTE_SUFFIX, "");
+}
+
+export function isInternalVideoPrompt(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return false;
+  if (INTERNAL_VIDEO_FINISH.test(trimmed) || INTERNAL_VIDEO_LEARN.test(trimmed)) return true;
+  const lines = trimmed.split(/\r?\n/u);
+  return (
+    lines.length > 0 &&
+    lines.every(
+      (line) => INTERNAL_VIDEO_RESTYLE.test(line) || INTERNAL_VIDEO_STYLE_COORDS.test(line),
+    )
+  );
+}
+
 type CaptionPhrase = {
   readonly startMs: number;
   readonly endMs: number;

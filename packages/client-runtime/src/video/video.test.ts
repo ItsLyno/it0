@@ -2,7 +2,18 @@ import type { VideoMark, VideoStage, VideoVersionMeta } from "@t3tools/contracts
 import { expect, it } from "vite-plus/test";
 
 import { parseVideoMarkUrl, videoMarkUrl } from "./videoMarks.ts";
-import { filmstripTiles, groupCaptionWords, roughChoices } from "./videoStage.ts";
+import {
+  filmstripTiles,
+  groupCaptionWords,
+  isInternalVideoPrompt,
+  roughChoices,
+  stripVideoStyleNote,
+  videoFinishRequest,
+  videoLearnRequest,
+  videoRestyleRequest,
+  videoStyleRequest,
+  withVideoStyle,
+} from "./videoStage.ts";
 
 const base = { id: "m1", version: 2, timeMs: 3_200, note: "", spokenWord: "потом" };
 const marks: ReadonlyArray<VideoMark> = [
@@ -101,4 +112,30 @@ it("keeps every caption word on its timing within a phrase and breaks at pauses"
     { text: "Два слова", words: words.slice(0, 2), startMs: 100, endMs: 850 },
     { text: "Пауза", words: words.slice(2), startMs: 1600, endMs: 1900 },
   ]);
+});
+
+it("detects internal video requests and keeps normal user prompts visible", () => {
+  expect(isInternalVideoPrompt(videoFinishRequest(2, "helix"))).toBe(true);
+  expect(isInternalVideoPrompt(videoFinishRequest(1, null))).toBe(true);
+  expect(isInternalVideoPrompt(videoRestyleRequest(2, "helix"))).toBe(true);
+  expect(
+    isInternalVideoPrompt(videoStyleRequest({ version: 2, coords: { pace: 0.7, effects: 0.4 } })),
+  ).toBe(true);
+  expect(
+    isInternalVideoPrompt(
+      [
+        videoRestyleRequest(2, "helix"),
+        videoStyleRequest({ version: 2, coords: { pace: 0.7, effects: 0.4 } }),
+      ].join("\n"),
+    ),
+  ).toBe(true);
+  expect(isInternalVideoPrompt(videoLearnRequest({ url: "https://example.com/v" }))).toBe(true);
+  expect(isInternalVideoPrompt(videoLearnRequest({ fileName: "ref.mp4" }))).toBe(true);
+  expect(isInternalVideoPrompt("Сделай монтаж с титрами")).toBe(false);
+  expect(isInternalVideoPrompt(withVideoStyle("Сделай монтаж", "helix"))).toBe(false);
+});
+
+it("strips the internal video style note from user messages", () => {
+  expect(stripVideoStyleNote(withVideoStyle("Сделай монтаж", "helix"))).toBe("Сделай монтаж");
+  expect(stripVideoStyleNote("Обычное сообщение")).toBe("Обычное сообщение");
 });

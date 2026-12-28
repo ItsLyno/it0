@@ -8,8 +8,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import { runtimeDirectory } from "./runtimeDirectory.ts";
@@ -34,10 +36,9 @@ export type StyleSource = VideoStyle & {
 export class VideoStyles extends Context.Service<
   VideoStyles,
   {
-    /** The styles that come with the app and the ones learned on this environment. */
     readonly list: Effect.Effect<ReadonlyArray<ListedStyle>, VideoError>;
+    readonly changes: Stream.Stream<void>;
     readonly read: (id: string) => Effect.Effect<StyleSource, VideoError>;
-    /** Draws the style on the demo clip first; a style that cannot be drawn is not saved. */
     readonly save: (
       style: Omit<StyleSource, "category">,
     ) => Effect.Effect<{ readonly frames: ReadonlyArray<string> }, VideoError>;
@@ -52,9 +53,11 @@ const make = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const runtime = yield* runtimeDirectory;
   const clips = yield* FiberMap.make<string, void, VideoError>();
+  const updates = yield* PubSub.unbounded<void>();
   const oneWrite = yield* Semaphore.make(1);
   const learned = path.join(stateDir, "video-styles");
   const shipped = runtime === undefined ? undefined : path.join(runtime, "styles");
+  const notifyChanged = PubSub.publish(updates, undefined).pipe(Effect.asVoid);
 
   const readStyle = Effect.fnUntraced(function* (root: string, id: string) {
     const folder = path.join(root, id);
@@ -163,12 +166,12 @@ const make = Effect.gen(function* () {
       yield* FiberMap.run(
         clips,
         id,
-        renderer
-          .drawStyle(folder, "clip")
-          .pipe(
-            Effect.tapError((cause) => Effect.logWarning("A style clip was not drawn.", { cause })),
-          ),
+        renderer.drawStyle(folder, "clip").pipe(
+          Effect.tap(() => notifyChanged),
+          Effect.tapError((cause) => Effect.logWarning("A style clip was not drawn.", { cause })),
+        ),
       );
+      yield* notifyChanged;
       const frames = yield* fileSystem.readDirectory(path.join(folder, "frames"));
       return {
         frames: frames
@@ -188,12 +191,13 @@ const make = Effect.gen(function* () {
       }
       yield* FiberMap.remove(clips, id);
       yield* fileSystem.remove(path.join(learned, id), { recursive: true });
+      yield* notifyChanged;
     },
     Effect.catchTags({ PlatformError: unwritable }),
     oneWrite.withPermits(1),
   );
 
-  return VideoStyles.of({ list, read, save, remove });
+  return VideoStyles.of({ list, changes: Stream.fromPubSub(updates), read, save, remove });
 });
 
 export const layer = Layer.effect(VideoStyles, make);

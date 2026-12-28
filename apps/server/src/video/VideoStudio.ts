@@ -1,5 +1,6 @@
 import {
   CompositionTimeline,
+  type SoundEffect,
   StyleCoords,
   VIDEO_FPS,
   VIDEO_MEDIA_FOLDERS,
@@ -16,6 +17,7 @@ import {
   type VideoVersion,
 } from "@t3tools/contracts/video";
 import { checkDesign, compileLook } from "@t3tools/video-runtime/loader";
+import { sfxFileName } from "@t3tools/video-runtime/media";
 import { bundledVideoDirectory } from "./runtimeDirectory.ts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -161,6 +163,7 @@ export class VideoStudio extends Context.Service<
     ) => Effect.Effect<string, VideoError>;
     readonly cancelExport: (place: VideoPlace, version: number) => Effect.Effect<void>;
     readonly guide: Effect.Effect<string, VideoError>;
+    readonly sfxFile: (sound: SoundEffect) => Effect.Effect<string, VideoError>;
   }
 >()("t3/video/VideoStudio") {}
 
@@ -829,6 +832,9 @@ const make = Effect.gen(function* () {
     Effect.withSpan("VideoStudio.guide"),
   );
 
+  const sfxFile: VideoStudio["Service"]["sfxFile"] = (sound) =>
+    Effect.map(renderer.runtime, (directory) => path.join(directory, "sfx", sfxFileName(sound)));
+
   return VideoStudio.of({
     project,
     subscribe,
@@ -848,6 +854,7 @@ const make = Effect.gen(function* () {
     exportVersion,
     cancelExport,
     guide,
+    sfxFile,
   });
 });
 

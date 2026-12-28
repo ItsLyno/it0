@@ -282,6 +282,7 @@ export function VideoEditorShell(props: {
         onSafeZone={setSafeZone}
         onSelectVersion={(next) => {
           player.pause();
+          if (next !== version) player.seek(0);
           setDraft(null);
           selectVersion(next);
         }}

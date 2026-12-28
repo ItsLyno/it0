@@ -6,8 +6,10 @@ import {
   type VideoImportInput,
   type VideoMark,
   type VideoPreviewMedia,
+  type VideoStyleLearningJob,
   type VideoStyleList,
 } from "@t3tools/contracts/video";
+import { sfxClipKey } from "@t3tools/video-runtime/media";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -90,6 +92,7 @@ export const videoPreviewMedia = Effect.fn("video.previewMedia")(function* (
 
 export const videoStyleList = Effect.fn("video.styleList")(function* (
   styles: ReadonlyArray<VideoStyles.ListedStyle>,
+  learning: ReadonlyArray<VideoStyleLearningJob> = [],
 ) {
   const url = (file: string | null) => (file === null ? Effect.succeed(null) : fileUrl(file));
   return {
@@ -98,6 +101,7 @@ export const videoStyleList = Effect.fn("video.styleList")(function* (
         Effect.map((urls) => ({ ...style, ...urls })),
       ),
     ),
+    learning,
   } satisfies VideoStyleList;
 });
 
@@ -115,7 +119,28 @@ export const videoVersionView = Effect.fn("video.versionView")(function* (
   const media = yield* Effect.forEach(sources.values(), (source) =>
     videoPreviewMedia(source).pipe(Effect.map((shown) => [source.mediaKey, shown] as const)),
   );
-  return { ...version, media: Object.fromEntries(media), people: Object.fromEntries(people) };
+  const sfxSounds = [...new Set(version.timeline.sfx?.map((cue) => cue.sound) ?? [])];
+  const sfxMedia = yield* Effect.forEach(sfxSounds, (sound) =>
+    studio.sfxFile(sound).pipe(
+      Effect.flatMap(fileUrl),
+      Effect.map(
+        (relativeUrl) =>
+          [
+            sfxClipKey(sound),
+            {
+              kind: "audio" as const,
+              relativeUrl,
+              filmstrip: null,
+            } satisfies VideoPreviewMedia,
+          ] as const,
+      ),
+    ),
+  );
+  return {
+    ...version,
+    media: Object.fromEntries([...media, ...sfxMedia]),
+    people: Object.fromEntries(people),
+  };
 });
 
 export const videoMarkResult = Effect.fn("video.markResult")(function* (

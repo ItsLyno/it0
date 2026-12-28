@@ -15,7 +15,7 @@ import {
   type VideoWord,
   type VideoZoom,
 } from "@t3tools/contracts/video";
-import { soundDurationMs } from "@t3tools/video-runtime/media";
+import { soundDurationMs, soundSyncMs } from "@t3tools/video-runtime/media";
 
 export const PAUSE_MIN_MS = 900;
 export const SENTENCE_END = /[.!?…]$/u;
@@ -223,18 +223,27 @@ export function compileTimeline(
     }
   }
   const sfx = spec.sfx?.flatMap((cue) => {
-    const startMs =
+    const anchorMs =
       "startMs" in cue
         ? cue.startMs
         : spoken.get(cue.segment)?.find(({ index }) => index === cue.word)?.word.startMs;
-    if (startMs === undefined || startMs >= atMs) {
+    if (anchorMs === undefined || anchorMs >= atMs) {
       issues.push(
         `sfx ${cue.sound}: ${"startMs" in cue ? cue.startMs + " ms" : cue.segment + " word " + cue.word} is outside the cut`,
       );
       return [];
     }
+    const startMs =
+      cue.align === "peak" ? Math.max(0, anchorMs - soundSyncMs[cue.sound]) : anchorMs;
     const endMs = Math.min(atMs, startMs + soundDurationMs[cue.sound]);
-    return [{ sound: cue.sound, startMs, endMs }];
+    return [
+      {
+        sound: cue.sound,
+        startMs,
+        endMs,
+        ...(cue.volume !== undefined ? { volume: cue.volume } : {}),
+      },
+    ];
   });
   if (issues.length > 0) return { ok: false, issues };
   return {

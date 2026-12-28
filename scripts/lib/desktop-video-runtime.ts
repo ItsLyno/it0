@@ -277,11 +277,12 @@ export const stageDesktopVideoRuntime = Effect.fn("stageDesktopVideoRuntime")(fu
       `FFmpeg build: ${target === "mac" ? ffmpegMac : "https://www.gyan.dev/ffmpeg/builds/"}`,
       `yt-dlp (${ytDlpVersion}): https://github.com/yt-dlp/yt-dlp/tree/${ytDlpVersion}`,
       `Remotion (${remotionVersion}) and headless Chromium (${chromiumVersion}): https://github.com/remotion-dev/remotion`,
+      `SoundKit SFX (CC0 1.0): https://github.com/soundza/soundkit`,
       "",
     ].join("\n"),
   );
   yield* run("node", ["scripts/build.mjs", scripts], videoPackage);
-  for (const folder of ["looks", "designs", "styles"]) {
+  for (const folder of ["looks", "designs", "styles", "sfx"]) {
     yield* fs.copy(path.join(videoPackage, folder), path.join(assets, folder));
   }
   yield* fs.copy(
@@ -332,6 +333,8 @@ export const verifyDesktopVideoRuntime = Effect.fn("verifyDesktopVideoRuntime")(
         "dist/site/index.html",
         "looks/default.tsx",
         "designs/bold_creator.tsx",
+        "sfx/air-whoosh.mp3",
+        "sfx/LICENSE-AUDIO",
         "skills/video-editor/SKILL.md",
       ]) {
         statFile(assets, path.normalize(file));

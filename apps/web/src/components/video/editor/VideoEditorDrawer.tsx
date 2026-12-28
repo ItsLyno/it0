@@ -43,6 +43,7 @@ import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { Spinner } from "../../ui/spinner";
+import { VideoDitherOverlay, VideoElapsedClock } from "../VideoDitherOverlay";
 import { MediaDialog, useMediaActions } from "../MediaDialog";
 import { MEDIA_DRAG_TYPE, useMediaPreview } from "../MediaTile";
 import { MarksRail, type RailMark } from "../MarksRail";
@@ -618,6 +619,7 @@ function StylesDrawerPane(props: {
   );
   const connection = usePreparedConnection(environmentId);
   const styles = stylesQuery.data?.styles ?? [];
+  const learning = (stylesQuery.data?.learning ?? []).filter((job) => job.status === "learning");
   const httpBaseUrl = connection._tag === "Some" ? connection.value.httpBaseUrl : null;
 
   return (
@@ -632,7 +634,7 @@ function StylesDrawerPane(props: {
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-        {styles.length === 0 ? (
+        {styles.length === 0 && learning.length === 0 ? (
           <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border/80 px-4 py-8 text-center">
             <SwatchBookIcon className="size-5 text-muted-foreground" />
             <p className="text-muted-foreground text-xs">
@@ -644,6 +646,37 @@ function StylesDrawerPane(props: {
           </div>
         ) : (
           <ul className="grid grid-cols-2 gap-2">
+            {environmentId
+              ? learning.map((job) => (
+                  <li key={job.id}>
+                    <div className="block w-full text-start">
+                      <span
+                        role="status"
+                        className="relative block aspect-[3/4] overflow-hidden rounded-lg border border-border/60 bg-black"
+                      >
+                        <VideoDitherOverlay revealing={false}>
+                          <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 font-medium text-white text-2xs backdrop-blur-sm">
+                            <span className="truncate">
+                              <T>Creating…</T>
+                            </span>
+                            <VideoElapsedClock
+                              startedAt={job.startedAt}
+                              environmentId={environmentId}
+                              className="shrink-0 text-white/75"
+                            />
+                          </span>
+                        </VideoDitherOverlay>
+                      </span>
+                      <span
+                        dir="auto"
+                        className="mt-1 block animate-pulse truncate text-muted-foreground text-xs"
+                      >
+                        {job.label}
+                      </span>
+                    </div>
+                  </li>
+                ))
+              : null}
             {styles.slice(0, 12).map((style) => {
               const posterUrl =
                 style.posterUrl && httpBaseUrl

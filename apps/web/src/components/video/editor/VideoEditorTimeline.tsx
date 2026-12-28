@@ -31,7 +31,16 @@ import {
   ZoomOutIcon,
 } from "lucide-react";
 import { T, useGT } from "gt-react";
-import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 
 import { cn } from "~/lib/utils";
 import { Button } from "../../ui/button";
@@ -44,6 +53,8 @@ import type { ThreadVideo } from "../useThreadVideo";
 import { useVideoFrame, type VideoPlayer } from "../videoPlayer";
 
 const MIN_RANGE_MS = 200;
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 6;
 const RATES = [1, 1.5, 2];
 
 function formatPreciseTimecode(ms: number): string {
@@ -284,7 +295,7 @@ export function VideoEditorTimeline(props: {
             <button
               type="button"
               aria-label={gt`Zoom out`}
-              onClick={() => setZoom((z) => Math.max(1, Number((z - 0.5).toFixed(2))))}
+              onClick={() => setZoom((z) => Math.max(MIN_ZOOM, Number((z - 0.5).toFixed(2))))}
               className="text-muted-foreground hover:text-foreground outline-none"
             >
               <ZoomOutIcon className="size-3.5" />
@@ -292,9 +303,9 @@ export function VideoEditorTimeline(props: {
             <input
               type="range"
               aria-label={gt`Timeline zoom`}
-              min={1}
-              max={6}
-              step={0.25}
+              min={MIN_ZOOM}
+              max={MAX_ZOOM}
+              step={0.05}
               value={zoom}
               onChange={(event) => setZoom(Number(event.target.value))}
               className="h-1 w-20 accent-foreground cursor-pointer"
@@ -302,7 +313,7 @@ export function VideoEditorTimeline(props: {
             <button
               type="button"
               aria-label={gt`Zoom in`}
-              onClick={() => setZoom((z) => Math.min(6, Number((z + 0.5).toFixed(2))))}
+              onClick={() => setZoom((z) => Math.min(MAX_ZOOM, Number((z + 0.5).toFixed(2))))}
               className="text-muted-foreground hover:text-foreground outline-none"
             >
               <ZoomInIcon className="size-3.5" />
@@ -371,6 +382,7 @@ export function VideoEditorTimeline(props: {
           timeline={timeline}
           player={player}
           zoom={zoom}
+          onZoomChange={setZoom}
           picksRange={tool === "range"}
           canMark={canMark}
           marks={props.marks}
@@ -415,6 +427,7 @@ function TimelineTracksCanvas(props: {
   readonly timeline: CompositionTimeline | null;
   readonly player: VideoPlayer;
   readonly zoom: number;
+  readonly onZoomChange: (next: number) => void;
   readonly picksRange: boolean;
   readonly canMark: boolean;
   readonly marks: ReadonlyArray<AttachedVideoMark>;
@@ -424,12 +437,95 @@ function TimelineTracksCanvas(props: {
   readonly onSaveRangeMark: (note: string) => void;
   readonly onCancelRangeMark: () => void;
 }) {
-  const { player, timeline, zoom, picksRange, canMark } = props;
+  const { player, timeline, zoom, onZoomChange, picksRange, canMark } = props;
   const gt = useGT();
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const zoomAnchorRef = useRef<{ anchorShare: number; cursorOffsetX: number; zoom: number } | null>(
+    null,
+  );
+  const gestureScaleRef = useRef(1);
   const [picking, setPicking] = useState<{ readonly fromMs: number; readonly toMs: number } | null>(
     null,
   );
   const [scrubbing, setScrubbing] = useState(false);
+
+  const zoomBy = (factor: number, clientX: number) => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const pending = zoomAnchorRef.current;
+    const from = pending?.zoom ?? zoom;
+    if (factor === 1 || (factor < 1 ? from <= MIN_ZOOM : from >= MAX_ZOOM)) return;
+    const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number((from * factor).toFixed(3))));
+    if (next === from) return;
+    if (pending) {
+      pending.zoom = next;
+      onZoomChange(next);
+      return;
+    }
+    const rect = viewport.getBoundingClientRect();
+    const cursorOffsetX = Math.min(rect.width, Math.max(0, clientX - rect.left));
+    const anchorShare =
+      (viewport.scrollLeft + cursorOffsetX) / Math.max(1, viewport.clientWidth * from);
+    zoomAnchorRef.current = { anchorShare, cursorOffsetX, zoom: next };
+    onZoomChange(next);
+  };
+
+  const onWheel = useEffectEvent((event: WheelEvent) => {
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      const delta = Math.max(-25, Math.min(25, event.deltaY));
+      zoomBy(Math.exp(-delta / 100), event.clientX);
+      return;
+    }
+    if (event.shiftKey && zoom > MIN_ZOOM && event.deltaY !== 0 && event.deltaX === 0) {
+      const viewport = viewportRef.current;
+      if (!viewport) return;
+      event.preventDefault();
+      viewport.scrollLeft += event.deltaY;
+    }
+  });
+
+  const onGesture = useEffectEvent((event: Event) => {
+    event.preventDefault();
+    const gesture = event as Event & { scale?: number; clientX?: number };
+    const next = gesture.scale;
+    if (typeof next !== "number" || !Number.isFinite(next) || next <= 0) return;
+    if (event.type === "gesturestart") {
+      gestureScaleRef.current = next;
+      return;
+    }
+    const factor = next / gestureScaleRef.current;
+    gestureScaleRef.current = next;
+    zoomBy(factor, gesture.clientX ?? 0);
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- React wheel listeners are passive and React has no gesture events, so only native listeners can stop a pinch from zooming the page.
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const handleWheel = (event: WheelEvent) => onWheel(event);
+    const handleGesture = (event: Event) => onGesture(event);
+    viewport.addEventListener("wheel", handleWheel, { passive: false });
+    viewport.addEventListener("gesturestart", handleGesture, { passive: false });
+    viewport.addEventListener("gesturechange", handleGesture, { passive: false });
+    return () => {
+      viewport.removeEventListener("wheel", handleWheel);
+      viewport.removeEventListener("gesturestart", handleGesture);
+      viewport.removeEventListener("gesturechange", handleGesture);
+    };
+  }, []);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores scroll anchor after the new zoom width commits.
+  useLayoutEffect(() => {
+    const anchor = zoomAnchorRef.current;
+    const viewport = viewportRef.current;
+    if (!anchor || !viewport) return;
+    zoomAnchorRef.current = null;
+    viewport.scrollLeft = Math.max(
+      0,
+      anchor.anchorShare * viewport.clientWidth * zoom - anchor.cursorOffsetX,
+    );
+  }, [zoom]);
 
   const durationMs = timeline?.durationMs ?? 0;
   const fps = timeline?.fps ?? 30;
@@ -509,7 +605,13 @@ function TimelineTracksCanvas(props: {
       : 50;
 
   return (
-    <div className="relative min-h-full min-w-0 flex-1 self-start overflow-x-auto bg-background">
+    <div
+      ref={viewportRef}
+      className={cn(
+        "relative min-h-full min-w-0 flex-1 self-start overscroll-x-contain bg-background",
+        zoom > MIN_ZOOM ? "overflow-x-auto" : "overflow-x-hidden",
+      )}
+    >
       <div
         role="slider"
         tabIndex={0}
@@ -523,7 +625,7 @@ function TimelineTracksCanvas(props: {
         onPointerCancel={onPointerUp}
         onKeyDown={onKeyDown}
         className={cn(
-          "relative min-h-full min-w-full touch-none select-none outline-none",
+          "relative min-h-full min-w-full overflow-x-clip touch-none select-none outline-none",
           picksRange ? "cursor-col-resize" : "cursor-pointer",
         )}
         style={{ width: `${zoom * 100}%` }}
@@ -544,13 +646,22 @@ function TimelineTracksCanvas(props: {
         <div className="sticky top-0 z-10 flex h-7 items-end border-b border-border/50 bg-background/95 backdrop-blur-xs">
           {ticks.map((ms) => {
             const left = (ms / rulerDuration) * 100;
+            const atEnd = ms === rulerDuration;
             return (
               <div
                 key={ms}
-                className="pointer-events-none absolute bottom-0 flex flex-col items-start"
-                style={{ left: `${left}%` }}
+                className={cn(
+                  "pointer-events-none absolute bottom-0 flex flex-col",
+                  atEnd ? "right-0 items-end" : "items-start",
+                )}
+                style={atEnd ? undefined : { left: `${left}%` }}
               >
-                <span className="ps-1 pb-1 font-mono text-3xs text-muted-foreground/80 tabular-nums">
+                <span
+                  className={cn(
+                    "pb-1 font-mono text-3xs text-muted-foreground/80 tabular-nums",
+                    atEnd ? "pe-1" : "ps-1",
+                  )}
+                >
                   {formatRulerTick(ms)}
                 </span>
                 <span className="h-1.5 w-px bg-border" />

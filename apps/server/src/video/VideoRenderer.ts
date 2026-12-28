@@ -9,6 +9,8 @@ import {
   cutawayClipKey,
   personClipKey,
   segmentClipKey,
+  sfxClipKey,
+  sfxFileName,
   type MediaFile,
 } from "@t3tools/video-runtime/media";
 import * as Context from "effect/Context";
@@ -362,6 +364,16 @@ const make = Effect.gen(function* () {
           message: `${music.mediaKey} is not ingested.`,
         });
       files[music.mediaKey] = { path: source.previewFile, kind: "audio" };
+    }
+    const sfxSounds = [...new Set(version.timeline.sfx?.map((cue) => cue.sound) ?? [])];
+    if (sfxSounds.length > 0) {
+      const runtimeDir = yield* runtime;
+      for (const sound of sfxSounds) {
+        files[sfxClipKey(sound)] = {
+          path: path.join(runtimeDir, "sfx", sfxFileName(sound)),
+          kind: "audio",
+        };
+      }
     }
     return files;
   });

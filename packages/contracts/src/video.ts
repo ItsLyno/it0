@@ -1,7 +1,14 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  IsoDateTime,
+  NonNegativeInt,
+  PositiveInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 
 export const VIDEO_FPS = 30;
 export const VIDEO_WIDTH = 1080;
@@ -211,7 +218,105 @@ export const VIDEO_FRAMES = {
 } as const satisfies Record<VideoFormat, { width: number; height: number }>;
 
 const GradeFactor = Schema.Number.check(Schema.isBetween({ minimum: 0.5, maximum: 1.5 }));
-const SoundEffect = Schema.Literals(["hit", "whoosh"]);
+export const VideoSfxCategory = Schema.Literals([
+  "whoosh",
+  "impact",
+  "riser",
+  "click",
+  "pop",
+  "typing",
+  "notification",
+  "error",
+  "glitch",
+  "accent",
+  "misc",
+]);
+export type VideoSfxCategory = typeof VideoSfxCategory.Type;
+
+export const VIDEO_SFX_IDS = [
+  "hit",
+  "whoosh",
+  "air-whoosh",
+  "quick-air-whoosh",
+  "fast-cloth-whoosh",
+  "swipe-ui-transition",
+  "whoosh-for-whip-zoom",
+  "big-whoosh-swipe",
+  "reverse-whoosh",
+  "sliding-trailer-whoosh",
+  "deep-bass-thump",
+  "hit-4",
+  "distant-bass-boom",
+  "muffled-sub-drop",
+  "cinematic-braam",
+  "metallic-riser-hit",
+  "fast-ascend-riser",
+  "cinematic-tension-riser",
+  "airy-shimmer-riser",
+  "white-noise-sweep",
+  "cinematic-sub-drop",
+  "ui-click",
+  "mouse-click-crisp",
+  "soft-ui-tap",
+  "ui-toggle-switch-on",
+  "ui-toggle-switch-off",
+  "ui-submit-click",
+  "modern-ui-hover",
+  "tick-1",
+  "short-pop",
+  "bubble-pop-ui-tap",
+  "clean-mouth-pop",
+  "cartoon-pop-up-appearance",
+  "champagne-cork-pop",
+  "plop-2",
+  "mechanical-keyboard-click",
+  "soft-keyboard-click",
+  "typewriter-ding",
+  "bright-notification-chime",
+  "phone-notification-chime",
+  "confirm-ui-chime",
+  "glass-ding",
+  "two-tone-hint-chime",
+  "clean-digital-error",
+  "wrong-answer-buzzer",
+  "error-beep",
+  "digital-glitch-transition",
+  "vhs-glitch",
+  "sci-fi-glitch-blip",
+  "finger-snap",
+  "vinyl-rewind",
+  "vinyl-scratch",
+  "sparkle-1",
+  "bah-dum-tss-sting",
+  "camera-shutter-snap",
+  "book-page-flip",
+  "paper-rip",
+  "cash-register-closing",
+] as const;
+
+export const SoundEffect = Schema.Literals(VIDEO_SFX_IDS);
+export type SoundEffect = typeof SoundEffect.Type;
+
+export const VideoSfxItem = Schema.Struct({
+  id: SoundEffect,
+  title: Schema.String,
+  category: VideoSfxCategory,
+  description: Schema.String,
+  durationMs: PositiveInt,
+  syncMs: NonNegativeInt,
+});
+export type VideoSfxItem = typeof VideoSfxItem.Type;
+
+const sfxCommonFields = {
+  sound: SoundEffect,
+  volume: Schema.optionalKey(Fraction),
+  align: Schema.optionalKey(
+    Schema.Literals(["start", "peak"]).annotate({
+      description:
+        "`start` (default) plays the sound from the target time. `peak` shifts it earlier by its syncMs so the transient lands on the word or cut.",
+    }),
+  ),
+};
 const finishFields = {
   color: Schema.optionalKey(
     Schema.Struct({
@@ -241,13 +346,14 @@ export const VideoTimelineSpec = Schema.Struct({
   sfx: Schema.optionalKey(
     Schema.Array(
       Schema.Union([
-        Schema.Struct({ sound: SoundEffect, segment: Id, word: WordIndex }),
-        Schema.Struct({ sound: SoundEffect, startMs: OutputTime }),
+        Schema.Struct({ ...sfxCommonFields, segment: Id, word: WordIndex }),
+        Schema.Struct({ ...sfxCommonFields, startMs: OutputTime }),
       ]),
     )
       .check(Schema.isMaxLength(200))
       .annotate({
-        description: "Accent a spoken word by its source index or a cut at its output time.",
+        description:
+          "Accent a spoken word by its source index or a cut at its output time. Use video_list_sfx to browse available sound IDs.",
       }),
   ),
   format: Schema.optionalKey(
@@ -340,6 +446,7 @@ export const CompositionTimeline = Schema.Struct({
         sound: SoundEffect,
         startMs: NonNegativeInt,
         endMs: PositiveInt,
+        volume: Schema.optionalKey(Fraction),
       }),
     ),
   ),
@@ -447,10 +554,47 @@ export const VideoStyleView = Schema.Struct({
 });
 export type VideoStyleView = typeof VideoStyleView.Type;
 
-export const VideoStyleList = Schema.Struct({ styles: Schema.Array(VideoStyleView) });
+export const VideoStyleLearningJob = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  label: TrimmedNonEmptyString,
+  startedAt: IsoDateTime,
+  status: Schema.Literals(["learning", "failed"]),
+  error: Schema.NullOr(Schema.String),
+});
+export type VideoStyleLearningJob = typeof VideoStyleLearningJob.Type;
+
+export const VideoStyleList = Schema.Struct({
+  styles: Schema.Array(VideoStyleView),
+  learning: Schema.Array(VideoStyleLearningJob).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([] as ReadonlyArray<VideoStyleLearningJob>)),
+  ),
+});
 export type VideoStyleList = typeof VideoStyleList.Type;
 
 export const VideoStyleInput = Schema.Struct({ id: VideoStyleId });
+
+export const VideoLearnStyleSource = Schema.Union([
+  Schema.Struct({
+    url: Schema.String.check(Schema.isMaxLength(2_000), Schema.isPattern(/^https?:\/\/\S+$/iu)),
+  }),
+  Schema.Struct({
+    fileName: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+  }),
+]);
+export type VideoLearnStyleSource = typeof VideoLearnStyleSource.Type;
+
+export const VideoLearnStyleInput = Schema.Struct({
+  source: VideoLearnStyleSource,
+  threadId: Schema.optional(ThreadId),
+  projectId: Schema.optional(ProjectId),
+  cwd: Schema.optional(TrimmedNonEmptyString),
+});
+export type VideoLearnStyleInput = typeof VideoLearnStyleInput.Type;
+
+export const VideoDismissLearningStyleInput = Schema.Struct({
+  id: TrimmedNonEmptyString,
+});
+export type VideoDismissLearningStyleInput = typeof VideoDismissLearningStyleInput.Type;
 
 export const VideoVersionMeta = Schema.Struct({
   version: PositiveInt,
@@ -613,7 +757,7 @@ export function videoFolder(
 }
 
 export class VideoError extends Schema.TaggedError<VideoError>()("VideoError", {
-  code: Schema.Literals(["invalid", "not_found", "tool_missing", "failed"]),
+  code: Schema.Literals(["invalid", "not_found", "tool_missing", "no_default_model", "failed"]),
   message: Schema.String,
   cause: Schema.optional(Schema.Defect()),
 }) {}
