@@ -513,10 +513,12 @@ import {
   HomeWidgetListResult,
 } from "./homeWidget.ts";
 import {
+  VideoDismissLearningStyleInput,
   VideoError,
   VideoExportInput,
   VideoImportInput,
   VideoImportResult,
+  VideoLearnStyleInput,
   VideoMarkInput,
   VideoMarkResult,
   VideoMediaInput,
@@ -525,6 +527,7 @@ import {
   VideoProject,
   VideoProjectInput,
   VideoStyleInput,
+  VideoStyleLearningJob,
   VideoStyleList,
   VideoVersionInput,
   VideoVersionView,
@@ -755,6 +758,9 @@ export const WS_METHODS = {
   videoExport: "video.export",
   videoCancelExport: "video.cancelExport",
   videoListStyles: "video.listStyles",
+  videoSubscribeStyles: "video.subscribeStyles",
+  videoLearnStyle: "video.learnStyle",
+  videoDismissLearningStyle: "video.dismissLearningStyle",
   videoRemoveStyle: "video.removeStyle",
   accountSubscribe: "account.subscribe",
   accountStartSignIn: "account.startSignIn",
@@ -2816,6 +2822,24 @@ const WsVideoListStylesRpc = Rpc.make(WS_METHODS.videoListStyles, {
   error: VideoRequestError,
 });
 
+const WsVideoSubscribeStylesRpc = Rpc.make(WS_METHODS.videoSubscribeStyles, {
+  payload: Schema.Struct({}),
+  success: VideoStyleList,
+  error: VideoRequestError,
+  stream: true,
+});
+
+const WsVideoLearnStyleRpc = Rpc.make(WS_METHODS.videoLearnStyle, {
+  payload: VideoLearnStyleInput,
+  success: VideoStyleLearningJob,
+  error: VideoRequestError,
+});
+
+const WsVideoDismissLearningStyleRpc = Rpc.make(WS_METHODS.videoDismissLearningStyle, {
+  payload: VideoDismissLearningStyleInput,
+  error: VideoRequestError,
+});
+
 const WsVideoRemoveStyleRpc = Rpc.make(WS_METHODS.videoRemoveStyle, {
   payload: VideoStyleInput,
   error: VideoRequestError,
@@ -3042,6 +3066,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsVideoExportRpc,
   WsVideoCancelExportRpc,
   WsVideoListStylesRpc,
+  WsVideoSubscribeStylesRpc,
+  WsVideoLearnStyleRpc,
+  WsVideoDismissLearningStyleRpc,
   WsVideoRemoveStyleRpc,
   WsAccountSubscribeRpc,
   WsAccountStartSignInRpc,

@@ -11,8 +11,8 @@ import {
   type ToolActivitySurface,
   type ToolActivityIcon,
 } from "@t3tools/contracts/providerRuntime";
-import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import {
+  isT3McpServerName,
   resolveT3McpSummaryAction,
   resolveT3McpToolDefinition,
   type T3McpToolDefinition,
@@ -187,6 +187,7 @@ export interface WorkLogPresentationEntry {
   readonly itemType?: OrchestrationV2TurnItem["type"];
   readonly toolLifecycleStatus?: WorkLogToolLifecycleStatus;
   readonly structuredPayload?: OrchestrationV2TurnItem;
+  readonly projectedItem?: { readonly item: OrchestrationV2TurnItem };
   readonly toolSource?: ToolActivitySource;
   readonly toolSurface?: ToolActivitySurface;
   readonly toolIcon?: ToolActivityIcon;
@@ -224,9 +225,12 @@ export function normalizeCompactToolLabel(value: string): string {
 }
 
 function workEntryToolName(
-  entry: Pick<WorkLogPresentationEntry, "label" | "toolTitle" | "toolData" | "structuredPayload">,
+  entry: Pick<
+    WorkLogPresentationEntry,
+    "label" | "toolTitle" | "toolData" | "structuredPayload" | "projectedItem"
+  >,
 ): string | undefined {
-  const item = entry.structuredPayload;
+  const item = entry.structuredPayload ?? entry.projectedItem?.item;
   if (item?.type === "dynamic_tool" && item.toolName) return item.toolName;
   const data = asRecord(entry.toolData);
   if (typeof data?.server === "string" && typeof data.tool === "string") {
@@ -527,21 +531,40 @@ const HIDEABLE_TOOL_CALL_ITEM_TYPES: ReadonlySet<WorkLogPresentationEntry["itemT
   "dynamic_tool",
 ]);
 
-export function workEntryHiddenByToolCallVisibility(
-  entry: WorkLogPresentationEntry,
-  visibility: ToolCallVisibility,
-): boolean {
-  if (visibility === "summary") {
-    if (entry.tone === "error" || entry.questionAnswer) return false;
-    return (
-      entry.itemType === "reasoning" ||
-      HIDEABLE_TOOL_CALL_ITEM_TYPES.has(entry.itemType) ||
-      isCommandCompletion(entry.structuredPayload)
-    );
+function isMcpToolName(toolName: string | undefined): boolean {
+  if (!toolName) return false;
+  if (/^mcp__.+__.+$/i.test(toolName)) return true;
+  if (resolveT3McpToolDefinition(toolName) != null) return true;
+  const dotIndex = toolName.indexOf(".");
+  return dotIndex > 0 && isT3McpServerName(toolName.slice(0, dotIndex));
+}
+
+export function workEntryIsMcpToolCall(entry: WorkLogPresentationEntry): boolean {
+  if (entry.itemType !== "dynamic_tool") return false;
+  if (entry.toolSource?.key.startsWith("mcp:")) return true;
+  const data = asRecord(entry.toolData);
+  if (typeof data?.server === "string" && typeof data.tool === "string") return true;
+  return isMcpToolName(workEntryToolName(entry)) || isMcpToolName(entry.toolTitle);
+}
+
+export function workEntryIsHideableToolCall(entry: WorkLogPresentationEntry): boolean {
+  return HIDEABLE_TOOL_CALL_ITEM_TYPES.has(entry.itemType);
+}
+
+export function workEntryHiddenInChat(entry: WorkLogPresentationEntry): boolean {
+  if (
+    entry.tone === "error" ||
+    entry.questionAnswer !== undefined ||
+    workEntryIsMcpToolCall(entry) ||
+    workEntryDisplayIndicatesToolFailure(entry)
+  ) {
+    return false;
   }
-  if (visibility === "showAll" || !HIDEABLE_TOOL_CALL_ITEM_TYPES.has(entry.itemType)) return false;
-  if (visibility !== "hideSuccessful") return true;
-  return entry.toolLifecycleStatus === "completed" && !workEntryDisplayIndicatesToolFailure(entry);
+  return (
+    entry.itemType === "reasoning" ||
+    HIDEABLE_TOOL_CALL_ITEM_TYPES.has(entry.itemType) ||
+    isCommandCompletion(entry.structuredPayload)
+  );
 }
 
 function workLogEntryIsLocalCodeSearch(entry: WorkLogPresentationEntry): boolean {

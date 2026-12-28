@@ -122,7 +122,6 @@ import {
   TIMELINE_MINIMAP_TARGET_OFFSET,
   timelineTurnFoldRunIdsByEntryId,
   timelineRowHistoryEndOrdinal,
-  liveAnswerPreview,
   type MessagesTimelineRow,
   type TimelineLatestRun,
   timelineEntryRunId,
@@ -657,18 +656,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
   }
 
-  const preferredToolCallVisibility = useClientSettings((settings) => settings.toolCallVisibility);
-  // Find shows Zen as `hideAll`, but Zen ignores this toggle either way.
-  const foldBackgroundUpdates = useClientSettings(
-    (settings) => settings.foldBackgroundUpdates && settings.toolCallVisibility !== "zen",
-  );
+  const foldBackgroundUpdates = useClientSettings((settings) => settings.foldBackgroundUpdates);
   const screenReaderAnnouncements = useClientSettings(
     (settings) => settings.screenReaderAnnouncements,
   );
-  const toolCallVisibility =
-    findActive && preferredToolCallVisibility === "zen" ? "hideAll" : preferredToolCallVisibility;
   const revealedMessageId = citationRequest?.citation.messageId ?? null;
-  // Imported turns and post-steer work fold under synthetic keys, not the entries' run ids.
   const findFoldRunIds = findActive
     ? timelineTurnFoldRunIdsByEntryId(
         {
@@ -677,7 +669,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
           runningRunId,
           isWorking,
           runlessWorkActive,
-          toolCallVisibility,
           foldBackgroundUpdates,
           revealedMessageId,
         },
@@ -726,7 +717,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
           runningRunId,
           isWorking,
           runlessWorkActive,
-          toolCallVisibility,
           foldBackgroundUpdates,
           revealedMessageId,
         },
@@ -798,7 +788,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     historyGaps: historyControls?.gaps?.length ? historyControls.gaps : undefined,
     availableRevertTurnCounts,
     worktreeSetup,
-    toolCallVisibility,
     foldBackgroundUpdates,
     revealedMessageId,
   });
@@ -1602,8 +1591,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     providerStartingLabel,
     providerStarting,
     latestRunId: latestRun?.runId ?? null,
-    liveAnswerPreview:
-      isWorking && toolCallVisibility === "zen" ? liveAnswerPreview(timelineEntries) : null,
+    liveAnswerPreview: null,
   };
   // Mounted in both the empty and filled timeline so a thread's first turn
   // starts from a baseline instead of a fresh, silent region.
@@ -1770,7 +1758,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     runningRunId,
     isWorking,
     runlessWorkActive,
-    toolCallVisibility,
     foldBackgroundUpdates,
     rows,
     contentInsetEndAdjustment,

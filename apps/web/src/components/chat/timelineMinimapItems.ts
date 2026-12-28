@@ -6,6 +6,7 @@ import {
 import { GITHUB_ALERT_MARKER } from "@t3tools/shared/markdownGithubAlerts";
 import { scriptNumber } from "@t3tools/shared/scriptNumber";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
+import { stripVideoStyleNote } from "@t3tools/client-runtime/video-stage";
 import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
@@ -37,7 +38,9 @@ export function deriveTimelineMinimapItems(
     items.push({
       id: row.id,
       rowIndex: index,
-      userText: isAttachmentOnlyBootstrapPrompt(row.message.text) ? "" : row.message.text,
+      userText: isAttachmentOnlyBootstrapPrompt(row.message.text)
+        ? ""
+        : stripVideoStyleNote(row.message.text),
       assistantText: resolveFinalAssistantTextForTurn(rows, index),
     });
   }

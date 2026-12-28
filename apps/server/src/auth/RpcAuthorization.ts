@@ -153,6 +153,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.videoReadVersion]: AuthFilesystemReadScope,
   [WS_METHODS.videoReadMedia]: AuthFilesystemReadScope,
   [WS_METHODS.videoListStyles]: AuthOrchestrationReadScope,
+  [WS_METHODS.videoSubscribeStyles]: AuthOrchestrationReadScope,
   [WS_METHODS.accountSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.homeWidgetsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsSubscribe]: AuthOrchestrationReadScope,

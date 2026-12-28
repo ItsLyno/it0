@@ -15,6 +15,8 @@ import {
   type WorkLogPresentationEntry,
   workEntryIndicatesToolFailure,
   workEntryDisplayIndicatesToolFailure,
+  workEntryHiddenInChat,
+  workEntryIsMcpToolCall,
   workEntriesViewedImages,
 } from "./presentation.js";
 
@@ -356,5 +358,115 @@ describe("summarizeToolGroup follow-on clauses", () => {
     expect(summarizeToolGroup(entries, resolve).summary).toBe(
       "1 Befehl ausgeführt and code 1-mal durchsucht",
     );
+  });
+});
+
+describe("workEntryHiddenInChat", () => {
+  const base = (overrides: Partial<WorkLogPresentationEntry> = {}): WorkLogPresentationEntry => ({
+    id: "item-1",
+    createdAt: "2026-12-28T00:00:00.000Z",
+    label: "Step",
+    tone: "tool",
+    toolLifecycleStatus: "completed",
+    ...overrides,
+  });
+
+  const dynamicTool = (
+    toolName: string,
+    overrides: Partial<WorkLogPresentationEntry> = {},
+  ): WorkLogPresentationEntry =>
+    base({
+      label: toolName,
+      itemType: "dynamic_tool",
+      toolTitle: toolName,
+      structuredPayload: {
+        id: TurnItemId.make("dyn-1"),
+        threadId: ThreadId.make("thread"),
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 0,
+        status: "completed",
+        title: toolName,
+        startedAt: null,
+        completedAt: null,
+        updatedAt: DateTime.makeUnsafe("2026-12-28T00:00:00.000Z"),
+        type: "dynamic_tool",
+        toolName,
+        input: {},
+      },
+      ...overrides,
+    });
+
+  it("hides reasoning and non-MCP tool calls", () => {
+    expect(workEntryHiddenInChat(base({ itemType: "reasoning", tone: "thinking" }))).toBe(true);
+    expect(workEntryHiddenInChat(base({ itemType: "command_execution" }))).toBe(true);
+    expect(workEntryHiddenInChat(base({ itemType: "file_change" }))).toBe(true);
+    expect(workEntryHiddenInChat(base({ itemType: "file_search" }))).toBe(true);
+    expect(workEntryHiddenInChat(base({ itemType: "web_search" }))).toBe(true);
+    expect(workEntryHiddenInChat(dynamicTool("Read"))).toBe(true);
+    expect(workEntryHiddenInChat(dynamicTool("Glob"))).toBe(true);
+  });
+
+  it("shows external and built-in MCP tool calls", () => {
+    const externalByName = dynamicTool("mcp__github__list_pull_requests");
+    const externalBySource = dynamicTool("linear.create_issue", {
+      toolSource: { key: "mcp:linear", name: "Linear", kind: "integration" },
+    });
+    const externalByData = dynamicTool("create_issue", {
+      toolData: { server: "linear", tool: "create_issue" },
+    });
+    const t3ByQualifiedName = dynamicTool("mcp__t3-code__preview_click");
+    const t3ByDotName = dynamicTool("t3-code.delegate_task");
+    const t3ByBareName = dynamicTool("preview_snapshot");
+    const t3UnknownToolOnServer = dynamicTool("t3-code.future_tool");
+
+    for (const entry of [
+      externalByName,
+      externalBySource,
+      externalByData,
+      t3ByQualifiedName,
+      t3ByDotName,
+      t3ByBareName,
+      t3UnknownToolOnServer,
+    ]) {
+      expect(workEntryIsMcpToolCall(entry)).toBe(true);
+      expect(workEntryHiddenInChat(entry)).toBe(false);
+    }
+    expect(workEntryIsMcpToolCall(dynamicTool("Read"))).toBe(false);
+    expect(workEntryIsMcpToolCall(base({ itemType: "command_execution" }))).toBe(false);
+  });
+
+  it("keeps stages, errors, failed tools, and answered questions visible", () => {
+    expect(workEntryHiddenInChat(base({ itemType: "todo_list", tone: "info" }))).toBe(false);
+    expect(workEntryHiddenInChat(base({ itemType: "subagent", tone: "info" }))).toBe(false);
+    expect(workEntryHiddenInChat(base({ itemType: "compaction", tone: "info" }))).toBe(false);
+    expect(workEntryHiddenInChat(base({ itemType: "error", tone: "error" }))).toBe(false);
+    expect(
+      workEntryHiddenInChat(base({ itemType: "command_execution", toolLifecycleStatus: "failed" })),
+    ).toBe(false);
+    expect(
+      workEntryHiddenInChat(
+        base({
+          itemType: "command_execution",
+          structuredPayload: commandItem({ exitCode: 1 }),
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      workEntryHiddenInChat(
+        base({
+          itemType: "command_execution",
+          questionAnswer: {
+            requestId: "req-1",
+            answers: { proceed: "Yes" },
+            attachmentsByQuestionId: {},
+          },
+        }),
+      ),
+    ).toBe(false);
   });
 });

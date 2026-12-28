@@ -630,16 +630,6 @@ const SETTINGS_ROWS = [
     ],
   },
   {
-    id: "tool-call-visibility",
-    title: msg("Tool calls in chat"),
-    to: "/settings/chat",
-    searchTerms: [
-      msg(
-        "hide tool calls commands edits searches work log activity quiet chat zen final answers only",
-      ),
-    ],
-  },
-  {
     id: "screen-reader-announcements",
     title: msg("Screen reader announcements"),
     to: "/settings/chat",
@@ -1848,7 +1838,6 @@ const SETTINGS_SUBSECTIONS = {
     ],
   },
   "file-links": { title: msg("File links"), rows: ["file-link-open-target"] },
-  activity: { title: msg("Activity"), rows: ["tool-call-visibility"] },
   "screen-reader": {
     title: msg("Screen reader"),
     rows: ["screen-reader-announcements", "screen-reader-window-title"],

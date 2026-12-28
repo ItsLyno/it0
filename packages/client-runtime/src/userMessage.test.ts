@@ -3,7 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 import { GuestMessageId } from "@t3tools/contracts/baseSchemas";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
 
-import { resolveUserMessageFileCards, resolveUserMessagePresentation } from "./userMessage.ts";
+import {
+  isHiddenUserMessage,
+  resolveUserMessageFileCards,
+  resolveUserMessagePresentation,
+} from "./userMessage.ts";
+import { videoFinishRequest, withVideoStyle } from "./video/videoStage.ts";
 
 describe("resolveUserMessageFileCards", () => {
   const file = {
@@ -90,5 +95,42 @@ describe("resolveUserMessagePresentation", () => {
         },
       }),
     ).toEqual({ text: "Why?", attribution: "guest", scheduledTaskId: undefined, guestName: "Sam" });
+  });
+
+  it("strips appended video style notes from displayed user messages", () => {
+    expect(
+      resolveUserMessagePresentation({
+        role: "user",
+        createdBy: "user",
+        text: withVideoStyle("Сделай ролик", "helix"),
+      }),
+    ).toEqual({
+      text: "Сделай ролик",
+      attribution: null,
+      scheduledTaskId: undefined,
+    });
+  });
+
+  it("hides internal video action messages without attachments", () => {
+    expect(
+      isHiddenUserMessage({
+        role: "user",
+        text: videoFinishRequest(2, "helix"),
+        attachments: [],
+      }),
+    ).toBe(true);
+    expect(
+      isHiddenUserMessage({
+        role: "assistant",
+        text: videoFinishRequest(2, "helix"),
+      }),
+    ).toBe(false);
+    expect(
+      isHiddenUserMessage({
+        role: "user",
+        text: "Сделай ролик",
+        attachments: [],
+      }),
+    ).toBe(false);
   });
 });

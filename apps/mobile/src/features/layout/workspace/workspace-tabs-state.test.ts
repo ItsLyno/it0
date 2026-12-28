@@ -82,7 +82,7 @@ vi.mock("../../settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({
     appearance: { baseFontSize: 16 },
     themeVariables: {
-      "--color-primary": "#1b4ed8",
+      "--color-primary": "#86692b",
       "--color-primary-foreground": "#ffffff",
     },
   }),

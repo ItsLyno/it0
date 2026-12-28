@@ -110,6 +110,7 @@ import type { HandoffEndpoints } from "@t3tools/client-runtime/handoff";
 import {
   IDLE_COMPACTING_LABELS,
   fileQuotePreview,
+  isHiddenUserMessage,
   resolveUserMessageDelivery,
   resolveUserMessageFileCards,
   resolveUserMessagePresentation,
@@ -118,7 +119,6 @@ import {
 } from "@t3tools/client-runtime/user-message";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
-import { DEFAULT_CLIENT_SETTINGS, type ToolCallVisibility } from "@t3tools/contracts/settings";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import {
   hasThreadLinks,
@@ -508,7 +508,6 @@ export interface ThreadFeedProps {
   readonly onOpenAgents?: (() => void) | undefined;
   /** The cached messages can be out of date while the thread checks in; they dim until it is current. */
   readonly syncing?: boolean;
-  readonly toolCallVisibility?: ToolCallVisibility;
   readonly foldBackgroundUpdates?: boolean;
   readonly windowsHost?: boolean;
   readonly cutOffRun?: ThreadFeedDisplay["cutOffRun"];
@@ -2724,6 +2723,9 @@ function renderFeedEntry(
 
   if (entry.type === "message") {
     const { message } = entry;
+    if (isHiddenUserMessage(message)) {
+      return null;
+    }
     const isUser = message.role === "user";
     const presentation = resolveUserMessagePresentation(message);
     const styles = isUser ? markdownStyles.user : markdownStyles.assistant;
@@ -3597,7 +3599,6 @@ function useThreadFeedPresentation(
         hasSubagents: props.onOpenAgents !== undefined,
         environmentId: props.environmentId,
         childThreadInputs: props.childThreadInputs,
-        toolCallVisibility: props.toolCallVisibility ?? DEFAULT_CLIENT_SETTINGS.toolCallVisibility,
         foldBackgroundUpdates: props.foldBackgroundUpdates ?? false,
         revealedMessageId,
         windowsHost: props.windowsHost ?? false,
@@ -4712,11 +4713,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const presentedFeed = useMemo(
     () =>
       appendGuestPendingMessages(
-        appendPendingTurn(basePresentedFeed, { zen: props.toolCallVisibility === "zen" }, m),
+        appendPendingTurn(basePresentedFeed, { zen: false }, m),
         guestShare,
         m,
       ),
-    [appendPendingTurn, basePresentedFeed, props.toolCallVisibility, m, guestShare],
+    [appendPendingTurn, basePresentedFeed, m, guestShare],
   );
   const pendingFoldMessageId =
     presentedFeed.findLast((entry) => entry.type === "pending-fold")?.messageId ?? null;
@@ -4724,8 +4725,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     jumpReady &&
     !presentedFeed.some((entry) => threadFeedEntryMatchesSource(entry, jumpToMessageId))
       ? messageFoldRunId(props.feed, jumpToMessageId, presentedFeed, props.latestRun, {
-          toolCallVisibility:
-            props.toolCallVisibility ?? DEFAULT_CLIENT_SETTINGS.toolCallVisibility,
           foldBackgroundUpdates: props.foldBackgroundUpdates ?? false,
           hasSubagents: props.onOpenAgents !== undefined,
         })

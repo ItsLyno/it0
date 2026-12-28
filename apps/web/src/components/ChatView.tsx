@@ -4694,7 +4694,8 @@ export default function ChatView(props: ChatViewProps) {
                                   canOperateThread ? (
                                     <ComposerVideoStyle
                                       threadRef={routeThreadRef}
-                                      composerTarget={composerDraftTarget}
+                                      projectId={activeThread.projectId}
+                                      isServerThread={isServerThread}
                                     />
                                   ) : null
                                 }

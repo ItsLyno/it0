@@ -15,6 +15,7 @@ import {
   subagentThreadTarget,
 } from "@t3tools/client-runtime/state/thread-subagents";
 import {
+  isHiddenUserMessage,
   resolveUserMessageFileCards,
   resolveUserMessageDelivery,
   resolveUserMessagePresentation,
@@ -796,6 +797,9 @@ const UserMessage = memo(function UserMessage(props: {
     message.projectedItem?.item.type === "user_message"
       ? message.projectedItem.item.modelSwitch
       : undefined;
+  if (isHiddenUserMessage(message)) {
+    return null;
+  }
   if (isThreadMoveMessage(message)) {
     return (
       <View>

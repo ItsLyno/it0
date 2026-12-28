@@ -52,9 +52,9 @@ import {
   type ViewedImage,
   type WorkLogPresentationEntry,
   type WorkLogToolLifecycleStatus,
-  workEntryHiddenByToolCallVisibility,
+  workEntryHiddenInChat,
+  workEntryIsHideableToolCall,
 } from "./presentation.ts";
-import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import {
   resolveT3McpToolDefinition,
   type T3McpToolLogo,
@@ -2129,7 +2129,6 @@ function presentationRestart(
     !latestRunsEqual(previous.latestRun, latestRun) ||
     previous.activeWorkStartedAt !== activeWorkStartedAt ||
     previous.runlessWorkActive !== runlessWorkActive ||
-    previous.display.toolCallVisibility !== display.toolCallVisibility ||
     previous.display.foldBackgroundUpdates !== display.foldBackgroundUpdates ||
     previous.display.revealedMessageId !== display.revealedMessageId ||
     previous.display.windowsHost !== display.windowsHost ||
@@ -2161,33 +2160,17 @@ function presentationRestart(
 
 const visibleActivityGroups = new WeakMap<
   ThreadFeedActivityGroup,
-  { readonly visibility: ToolCallVisibility; readonly group: ThreadFeedActivityGroup | null }
+  ThreadFeedActivityGroup | null
 >();
 
-function zenKeepsActivity(activity: ThreadFeedActivity): boolean {
-  const item = activity.projectedItem.item;
-  return (
-    activity.prominent ||
-    activity.workEntry.questionAnswer !== undefined ||
-    item.type === "compaction" ||
-    item.type === "handoff" ||
-    item.type === "notification" ||
-    (item.type === "error" && item.status !== "completed")
-  );
-}
-
-function activityGroupForVisibility(
-  entry: ThreadFeedActivityGroup,
-  visibility: ToolCallVisibility,
-): ThreadFeedActivityGroup | null {
-  const cached = visibleActivityGroups.get(entry);
-  if (cached?.visibility === visibility) return cached.group;
-  const activities = entry.activities.filter((activity) =>
-    visibility === "zen"
-      ? zenKeepsActivity(activity)
-      : !workEntryHiddenByToolCallVisibility(activity.workEntry, visibility) ||
-        // Keep deferred-turn anchors so their fold stays reachable even when tool calls are hidden.
-        activity.projectedItem.item.deferredWork?.deferredTurn === true,
+function visibleActivityGroup(entry: ThreadFeedActivityGroup): ThreadFeedActivityGroup | null {
+  if (visibleActivityGroups.has(entry)) {
+    return visibleActivityGroups.get(entry) ?? null;
+  }
+  const activities = entry.activities.filter(
+    (activity) =>
+      !workEntryHiddenInChat(activity.workEntry) ||
+      activity.projectedItem.item.deferredWork?.deferredTurn === true,
   );
   const group =
     activities.length === 0
@@ -2195,20 +2178,17 @@ function activityGroupForVisibility(
       : activities.length === entry.activities.length
         ? entry
         : { ...entry, activities };
-  visibleActivityGroups.set(entry, { visibility, group });
+  visibleActivityGroups.set(entry, group);
   return group;
 }
 
-/** The entry with the tool calls `display` hides taken out, or null when that leaves nothing. */
 function shownFeedEntry<Entry extends ThreadFeedEntry>(
   entry: Entry,
   display: ThreadFeedFoldDisplay,
 ): Entry | ThreadFeedActivityGroup | null {
-  return entry.type !== "activity-group" ||
-    display.toolCallVisibility === "showAll" ||
-    (display.hasSubagents && isAgentGroup(entry))
+  return entry.type !== "activity-group" || (display.hasSubagents && isAgentGroup(entry))
     ? entry
-    : activityGroupForVisibility(entry, display.toolCallVisibility);
+    : visibleActivityGroup(entry);
 }
 
 const trailingActivityGroups = new WeakMap<
@@ -2260,169 +2240,29 @@ function startsNewTurn(message: ThreadFeedMessage): boolean {
   return message.role === "user" && !isSteerMessage(message);
 }
 
-function startsResponse(feed: ReadonlyArray<ThreadFeedEntry>, index: number): boolean {
-  const entry = feed[index]!;
-  if (entry.type === "message") {
-    return startsNewTurn(entry.message);
-  }
-  if (entry.type !== "activity-group") return false;
-  return entry.activities.some((activity, activityIndex) => {
-    const item = activity.projectedItem.item;
-    if (item.type !== "notification") return false;
-    // A report delivered during a turn doesn't start a new response. A wake after the answer does.
-    if (!isCommandCompletion(item)) return true;
-    if (activityIndex > 0) return false;
-    const previous = feed[index - 1];
-    return !previous || feedEntryRunId(previous) !== entry.runId;
-  });
-}
-
-function zenAnswerMessageIds(
-  feed: ReadonlyArray<ThreadFeedEntry>,
-  start: number,
-  answering: boolean,
-  answeringRunId: RunId | null,
-  foldRetainedAssistantIds: ReadonlySet<string>,
-): ReadonlySet<MessageId> {
-  const replies: Array<{ readonly message: ThreadFeedMessage; readonly index: number }> = [];
-  const lastReplyByResponse = new Map<string, MessageId>();
-  const keptAnswers = new Set(finalAnswerIds(feed));
-  let userMessages = 0;
-  let awaitingReply = false;
-  let candidate: MessageId | null = null;
-  let answeringFrom = answering ? start : feed.length;
-  for (let index = start; index < feed.length; index += 1) {
-    const entry = feed[index]!;
-    if (
-      entry.type === "activity-group" &&
-      entry.activities.every((activity) => activity.workEntry.itemType === "reasoning")
-    ) {
-      continue;
-    }
-    const reply =
-      entry.type === "message" && entry.message.role === "assistant" ? entry.message : null;
-    if (candidate !== null && reply !== null) keptAnswers.add(candidate);
-    candidate = null;
-    if (answering && startsResponse(feed, index)) answeringFrom = index + 1;
-    if (entry.type === "message" && entry.message.role === "user") {
-      userMessages += 1;
-      awaitingReply = isSteerMessage(entry.message);
-    } else if (reply !== null) {
-      replies.push({ message: reply, index });
-      if (!isAsyncFeedMessage(reply)) {
-        lastReplyByResponse.set(reply.runId ?? `runless:${userMessages}`, reply.id);
-        if (awaitingReply) {
-          candidate = reply.id;
-          awaitingReply = false;
-        }
-      }
-    }
-  }
-  const terminal = new Set(lastReplyByResponse.values());
-  return new Set(
-    replies
-      .filter(
-        ({ message, index }) =>
-          keptAnswers.has(message.id) ||
-          ((terminal.has(message.id) || foldRetainedAssistantIds.has(message.id)) &&
-            index < answeringFrom &&
-            (answeringRunId === null || message.runId !== answeringRunId)),
-      )
-      .map(({ message }) => message.id),
-  );
-}
-
-function liveAnswerPreview(feed: ReadonlyArray<ThreadFeedEntry>): {
-  readonly line: string | null;
-  readonly streamingSource?: ThreadFeedStreamingTextSource;
-} | null {
-  let pendingStreamingSource: ThreadFeedStreamingTextSource | undefined;
-  for (let index = feed.length - 1; index >= 0; index -= 1) {
-    const entry = feed[index]!;
-    if (startsResponse(feed, index)) {
-      return pendingStreamingSource === undefined
-        ? null
-        : { line: null, streamingSource: pendingStreamingSource };
-    }
-    if (entry.type === "message") {
-      if (entry.message.role !== "assistant") continue;
-      const projected = entry.message.projectedItem;
-      const streamingSource =
-        entry.message.streaming && projected?.item.type === "assistant_message"
-          ? {
-              type: "assistant_message" as const,
-              itemId: projected.item.id,
-            }
-          : undefined;
-      const line = formatLiveThoughtPreview(entry.message.text);
-      if (line === "") {
-        pendingStreamingSource ??= streamingSource;
-        continue;
-      }
-      const effectiveSource = pendingStreamingSource ?? streamingSource;
-      return {
-        line,
-        ...(effectiveSource === undefined ? {} : { streamingSource: effectiveSource }),
-      };
-    }
-    if (entry.type !== "activity-group") continue;
-    for (let activityIndex = entry.activities.length - 1; activityIndex >= 0; activityIndex -= 1) {
-      const activity = entry.activities[activityIndex]!;
-      if (activity.workEntry.itemType !== "reasoning") continue;
-      const item = activity.projectedItem.item;
-      const streamingSource =
-        activity.lifecycleStatus === "inProgress" && item.type === "reasoning" && item.streaming
-          ? {
-              type: "reasoning" as const,
-              itemId: item.id,
-            }
-          : undefined;
-      const line = formatLiveThoughtPreview(activity.workEntry.detail ?? "");
-      if (line === "") {
-        pendingStreamingSource ??= streamingSource;
-        continue;
-      }
-      const effectiveSource = pendingStreamingSource ?? streamingSource;
-      return {
-        line,
-        ...(effectiveSource === undefined ? {} : { streamingSource: effectiveSource }),
-      };
-    }
-  }
-  return pendingStreamingSource === undefined
-    ? null
-    : { line: null, streamingSource: pendingStreamingSource };
-}
-
 export interface ThreadFeedDisplay {
   readonly hasSubagents?: boolean;
   readonly environmentId?: EnvironmentId;
   readonly childThreadInputs?:
     | ReadonlyArray<{ readonly id: ThreadId; readonly environmentId: EnvironmentId }>
     | undefined;
-  readonly toolCallVisibility: ToolCallVisibility;
-  /** Labs: a brief background update folds once a newer reply replaces it. */
   readonly foldBackgroundUpdates?: boolean;
   readonly revealedMessageId: MessageId | null;
-  /** Bare commands run in cmd or PowerShell, where `\` separates paths. */
   readonly windowsHost?: boolean;
   readonly cutOffRun?: CutOffRun | undefined;
 }
 
-/** What decides which fold a message lands in. */
 export type ThreadFeedFoldDisplay = Pick<
   ThreadFeedDisplay,
-  "toolCallVisibility" | "foldBackgroundUpdates" | "hasSubagents"
+  "foldBackgroundUpdates" | "hasSubagents"
 >;
 
 const DEFAULT_THREAD_FEED_DISPLAY: ThreadFeedDisplay = {
-  toolCallVisibility: "showAll",
   revealedMessageId: null,
 };
 
-/** Zen has no fold to open, so it keeps the updates it always showed. */
 function foldsBackgroundUpdates(display: ThreadFeedFoldDisplay): boolean {
-  return display.foldBackgroundUpdates === true && display.toolCallVisibility !== "zen";
+  return display.foldBackgroundUpdates === true;
 }
 
 function isAgentGroup(entry: ThreadFeedEntry): entry is ThreadFeedActivityGroup {
@@ -2530,14 +2370,11 @@ export function deriveThreadFeedPresentation(
     >
   > = [];
   const retainedFeedIndices: number[] = [];
-  const { toolCallVisibility, revealedMessageId } = display;
   const windowsHost = display.windowsHost ?? false;
   const isWorking = activeWorkStartedAt !== null && latestRun?.status !== "preparing";
   const activeRunId = unsettledRunId(latestRun);
   const failedRunIds = failedFeedRunIds(feed, latestRun);
-  const zen = toolCallVisibility === "zen";
   const foldBackgroundUpdates = foldsBackgroundUpdates(display);
-  const answering = isWorking && latestRun?.turnEnded !== true;
   const { groupsByRunId, runlessKey } = groupFeedEntriesByRun(
     start === 0 ? feed : feed.slice(start),
     separateSubagentWakeRunIds(latestRun),
@@ -2548,15 +2385,6 @@ export function deriveThreadFeedPresentation(
     finalAnswerIds(start === 0 ? feed : feed.slice(start)),
     foldBackgroundUpdates,
   );
-  const zenAnswerIds = zen
-    ? zenAnswerMessageIds(
-        feed,
-        start,
-        answering,
-        answering ? activeRunId : null,
-        foldRetainedAssistantIds,
-      )
-    : null;
   const trailingActivityGroupIds = new Set<string>();
   for (const [runId, group] of groupsByRunId) {
     if (
@@ -2594,15 +2422,6 @@ export function deriveThreadFeedPresentation(
     const shown = shownFeedEntry(entry, display);
     if (shown === null) continue;
     entry = shown;
-    if (
-      zenAnswerIds !== null &&
-      entry.type === "message" &&
-      entry.message.role === "assistant" &&
-      entry.message.id !== revealedMessageId &&
-      !zenAnswerIds.has(entry.message.id)
-    ) {
-      continue;
-    }
     retainedFeed.push(entry);
     retainedFeedIndices.push(index);
   }
@@ -2645,27 +2464,22 @@ export function deriveThreadFeedPresentation(
       compactionItemRunIds.add(entry.runId);
     }
   }
-  const foldsByAnchorId = zen
-    ? new Map<string, ThreadFeedRunFold>()
-    : deriveThreadFeedRunFolds(
-        sourceFeed,
-        latestRun,
-        isWorking && runlessWorkActive,
-        resolve,
-        foldRetainedAssistantIds,
-        display.hasSubagents === true,
-        display.cutOffRun,
-        foldBackgroundUpdates,
-      );
+  const foldsByAnchorId = deriveThreadFeedRunFolds(
+    sourceFeed,
+    latestRun,
+    isWorking && runlessWorkActive,
+    resolve,
+    foldRetainedAssistantIds,
+    display.hasSubagents === true,
+    display.cutOffRun,
+    foldBackgroundUpdates,
+  );
   const collapsedEntryIds = new Set<string>();
   for (const fold of foldsByAnchorId.values()) {
     if (!expandedRunIds.has(fold.runId)) {
       for (const entryId of fold.hiddenEntryIds) collapsedEntryIds.add(entryId);
     }
   }
-  // The working run's fold row shows its live timer where "Worked for" lands once it settles.
-  // Zen never folds, so it keeps only the Thinking row.
-  // Runless work folds under its prompt's key once it settles, so the live row takes that key.
   const runlessPrompt =
     activeRunId === null && runlessWorkActive
       ? sourceFeed.findLast((entry) => isUserMessageEntry(entry) && feedEntryRunId(entry) === null)
@@ -2673,7 +2487,6 @@ export function deriveThreadFeedPresentation(
   const liveRunId =
     activeRunId ?? (runlessPrompt ? RunId.make(`runless:${runlessPrompt.id}`) : null);
   let liveFold =
-    !zen &&
     isWorking &&
     activeWorkStartedAt !== null &&
     liveRunId !== null &&
@@ -2704,7 +2517,7 @@ export function deriveThreadFeedPresentation(
         runId,
         mobileAgentRows(
           agents,
-          !zen && (!foldIds.has(runId) || expandedRunIds.has(runId)),
+          !foldIds.has(runId) || expandedRunIds.has(runId),
           display,
           `agents:${runId}`,
           expandedWorkGroupIds,
@@ -2824,21 +2637,15 @@ export function deriveThreadFeedPresentation(
       entry.activities.every(
         ({ status, workEntry }) =>
           status !== "failure" &&
-          (workEntry.itemType === "reasoning" ||
-            workEntryHiddenByToolCallVisibility(workEntry, "hideAll")),
+          (workEntry.itemType === "reasoning" || workEntryIsHideableToolCall(workEntry)),
       )
     )
       continue;
     if (!collapsedEntryIds.has(entry.id)) {
       let visibleEntry: typeof entry | null = entry;
-      if (
-        visibleEntry.type === "activity-group" &&
-        toolCallVisibility !== "showAll" &&
-        toolCallVisibility !== "zen"
-      ) {
+      if (visibleEntry.type === "activity-group") {
         const activities = visibleEntry.activities.filter(
-          (activity) =>
-            !workEntryHiddenByToolCallVisibility(activity.workEntry, toolCallVisibility),
+          (activity) => !workEntryHiddenInChat(activity.workEntry),
         );
         visibleEntry =
           activities.length === 0
@@ -2912,16 +2719,15 @@ export function deriveThreadFeedPresentation(
         isLiveSubagentTurnItem(projectedItem.item),
       ).length === waitingOn;
     if (!waitAlreadyShown || providerStartingLabel !== undefined) {
-      const zenPreview = waitingOn > 0 || !zen ? null : liveAnswerPreview(feed);
       result.push(
         thinkingRow(
           activeWorkStartedAt,
           activeRunId,
-          waitingOn > 0 ? waitingOnSubagentsLabel(waitingOn, resolve) : (zenPreview?.line ?? null),
+          waitingOn > 0 ? waitingOnSubagentsLabel(waitingOn, resolve) : null,
           waitingOn > 0,
           providerStartingLabel,
           latestRun?.providerStarting?.driver,
-          zenPreview?.streamingSource,
+          undefined,
         ),
       );
     }

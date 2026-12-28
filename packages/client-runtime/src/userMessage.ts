@@ -25,6 +25,8 @@ import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { videoMimeType } from "@t3tools/shared/video";
 import { msg } from "gt-i18n";
 
+import { isInternalVideoPrompt, stripVideoStyleNote } from "./video/videoStage.ts";
+
 /** The working row while T3 Code's own compaction runs. */
 export const IDLE_COMPACTING_LABELS = {
   beforeCacheExpires: msg("Compacting before the cache expires…"),
@@ -183,9 +185,11 @@ export function resolveUserMessagePresentation(message: {
       scheduledTaskId: legacyTaskId === undefined ? undefined : ScheduledTaskId.make(legacyTaskId),
     };
   }
+  const displayText = isAttachmentOnlyBootstrapPrompt(message.text)
+    ? ""
+    : stripVideoStyleNote(message.text);
   return {
-    // The agent needs words to start a turn; people sent only the attachments.
-    text: isAttachmentOnlyBootstrapPrompt(message.text) ? "" : message.text,
+    text: displayText,
     attribution:
       message.createdBy !== "agent"
         ? null
@@ -194,6 +198,18 @@ export function resolveUserMessagePresentation(message: {
           : "agent",
     scheduledTaskId: undefined,
   };
+}
+
+export function isHiddenUserMessage(message: {
+  readonly role: string;
+  readonly text: string;
+  readonly attachments?: ReadonlyArray<unknown> | undefined;
+}): boolean {
+  return (
+    message.role === "user" &&
+    (message.attachments === undefined || message.attachments.length === 0) &&
+    isInternalVideoPrompt(message.text)
+  );
 }
 
 type GroupableUserMessage = Parameters<typeof resolveUserMessagePresentation>[0] & {

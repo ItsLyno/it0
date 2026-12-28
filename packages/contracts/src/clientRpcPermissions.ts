@@ -96,6 +96,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.videoAddMark]: AuthOrchestrationOperateScope,
   [WS_METHODS.videoExport]: AuthOrchestrationOperateScope,
   [WS_METHODS.videoCancelExport]: AuthOrchestrationOperateScope,
+  [WS_METHODS.videoLearnStyle]: AuthOrchestrationOperateScope,
+  [WS_METHODS.videoDismissLearningStyle]: AuthOrchestrationOperateScope,
   [WS_METHODS.videoRemoveStyle]: AuthOrchestrationOperateScope,
   [WS_METHODS.accountStartSignIn]: AuthSettingsWriteScope,
   [WS_METHODS.accountCancelSignIn]: AuthSettingsWriteScope,

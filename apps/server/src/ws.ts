@@ -184,6 +184,7 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as BasaltAccount from "./account/BasaltAccount.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as VideoStudio from "./video/VideoStudio.ts";
+import * as VideoStyleLearner from "./video/VideoStyleLearner.ts";
 import * as VideoStyles from "./video/VideoStyles.ts";
 import {
   issueVideoImportUrl,
@@ -3502,6 +3503,7 @@ const layerWsRpc = (
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
         const videoStudio = yield* VideoStudio.VideoStudio;
         const videoStyles = yield* VideoStyles.VideoStyles;
+        const videoStyleLearner = yield* VideoStyleLearner.VideoStyleLearner;
         const workflows = yield* Workflows.Workflows;
         const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
         // The service's messages are built from its own attributes, so they are safe to send.
@@ -4116,7 +4118,16 @@ const layerWsRpc = (
             videoStudio.exportVersion({ root: cwd, videoId }, version, title).pipe(Effect.asVoid),
           [WS_METHODS.videoCancelExport]: ({ cwd, videoId, version }) =>
             videoStudio.cancelExport({ root: cwd, videoId }, version),
-          [WS_METHODS.videoListStyles]: () => videoStyles.list.pipe(Effect.flatMap(videoStyleList)),
+          [WS_METHODS.videoListStyles]: () =>
+            videoStyleLearner.list.pipe(
+              Effect.flatMap(({ styles, learning }) => videoStyleList(styles, learning)),
+            ),
+          [WS_METHODS.videoSubscribeStyles]: () =>
+            videoStyleLearner.subscribe.pipe(
+              Stream.mapEffect(({ styles, learning }) => videoStyleList(styles, learning)),
+            ),
+          [WS_METHODS.videoLearnStyle]: (input) => videoStyleLearner.learn(input),
+          [WS_METHODS.videoDismissLearningStyle]: ({ id }) => videoStyleLearner.dismiss(id),
           [WS_METHODS.videoRemoveStyle]: ({ id }) => videoStyles.remove(id),
           [WS_METHODS.accountSubscribe]: () => basaltAccount.subscribe(),
           [WS_METHODS.accountStartSignIn]: () => basaltAccount.startSignIn(),
@@ -5357,6 +5368,7 @@ export const layer = Layer.unwrap(
     const refusedUpdates = yield* ServerSelfUpdate.RefusedUpdates;
     const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
     const npmRelease = yield* NpmRelease.NpmRelease;
+    const videoStyleLearner = yield* VideoStyleLearner.VideoStyleLearner;
     const pullRequests = yield* PullRequestService.PullRequestService;
     const issues = yield* IssueService.IssueService;
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
@@ -5397,6 +5409,7 @@ export const layer = Layer.unwrap(
                 ),
               ),
               Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
+              Layer.provide(Layer.succeed(VideoStyleLearner.VideoStyleLearner, videoStyleLearner)),
               Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
               Layer.provide(Layer.succeed(ServerSelfUpdate.RefusedUpdates, refusedUpdates)),
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
@@ -5437,4 +5450,4 @@ export const layer = Layer.unwrap(
       ),
     );
   }),
-).pipe(Layer.provide(NpmRelease.layer));
+).pipe(Layer.provide(NpmRelease.layer), Layer.provide(VideoStyleLearner.layer));

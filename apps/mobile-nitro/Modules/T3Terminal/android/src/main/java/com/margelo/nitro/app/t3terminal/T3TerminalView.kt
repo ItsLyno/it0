@@ -503,9 +503,9 @@ class T3TerminalView(context: Context) : LinearLayout(context) {
     val dark = appearanceScheme != "light"
     val barBg = if (dark) 0xFF18181B.toInt() else 0xFFF4F4F5.toInt()
     val keyBg = if (dark) 0xFF27272A.toInt() else 0xFFFFFFFF.toInt()
-    val activeBg = if (dark) 0xFF346BF1.toInt() else 0xFF1B4ED8.toInt()
+    val activeBg = if (dark) 0xFFE2CFA2.toInt() else 0xFF86692B.toInt()
     val keyText = if (dark) 0xFFF4F4F5.toInt() else 0xFF18181B.toInt()
-    val activeText = 0xFFFFFFFF.toInt()
+    val activeText = if (dark) 0xFF0B0D12.toInt() else 0xFFFFFFFF.toInt()
     val dividerColor = if (dark) 0xFF3F3F46.toInt() else 0xFFD4D4D8.toInt()
     accessoryBar.setBackgroundColor(barBg)
     accessoryDivider.setBackgroundColor(dividerColor)

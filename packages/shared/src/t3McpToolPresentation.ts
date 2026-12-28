@@ -495,6 +495,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
   video_list_versions: tool(["List", "Listing", "Listed", "video versions"], "video"),
   video_read_version: tool(["Read", "Reading", "Read", "a video version"], "video"),
   video_list_styles: tool(["List", "Listing", "Listed", "video styles"], "video"),
+  video_list_sfx: tool(["List", "Listing", "Listed", "sound effects"], "video"),
   video_read_style: tool(["Read", "Reading", "Read", "a video style"], "video"),
   video_study_reference: tool(["Study", "Studying", "Studied", "a reference video"], "video"),
   video_save_style: tool(["Save", "Saving", "Saved", "a video style"], "video"),

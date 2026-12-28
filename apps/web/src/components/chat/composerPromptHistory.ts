@@ -1,5 +1,8 @@
 import "../../composer-markdown-math";
-import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
+import {
+  isHiddenUserMessage,
+  resolveUserMessagePresentation,
+} from "@t3tools/client-runtime/user-message";
 import {
   EnvironmentContextRecord,
   ThreadContextRecord,
@@ -216,7 +219,7 @@ export function buildComposerPromptHistoryEntries(
   const entries: ComposerPromptHistoryEntry[] = [];
   for (const message of messages) {
     if (message.role !== "user") continue;
-    // Automations and other agents send user-role messages; recall only what the user typed.
+    if (isHiddenUserMessage(message)) continue;
     if (resolveUserMessagePresentation(message).attribution !== null) continue;
     const { prompt, mentions } = recallComposerMessage(message);
     if (prompt.length === 0) continue;
