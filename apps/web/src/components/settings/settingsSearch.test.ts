@@ -100,8 +100,29 @@ describe("searchSettings", () => {
     expect(ids("updates")).toEqual(
       expect.arrayContaining(["provider-update-checks", "continue-threads-after-server-update"]),
     );
+    const german = (message: string | Msg) =>
+      mSource(message) === "Background activity" ? "Hintergrundaktivität" : mSource(message);
+    for (const query of ["Background activity", "Hintergrundaktivität"]) {
+      expect(searchSettings(query, undefined, german).map((item) => item.id)).toEqual([
+        "background-activity",
+        "keep-awake-while-agents-work",
+        "git-fetch-interval",
+      ]);
+    }
     expect(ids("opening threads")).toEqual(["open-threads-at-last-user-message"]);
     expect(ids("folder")).toContain("project-overview");
+    expect(ids("browsing")).toEqual(
+      expect.arrayContaining([
+        "browser-profiles",
+        "browser-default-profile",
+        "browser-link-target",
+        "browser-auto-show-floating-preview",
+        "browser-search-engine",
+        "browser-default-viewport",
+        "browser-default-zoom",
+        "browser-default-appearance",
+      ]),
+    );
   });
 
   it("hides coding-only and labs settings pages from nav and available search items", () => {
