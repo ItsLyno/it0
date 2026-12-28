@@ -327,7 +327,6 @@ function DeviceRail({ phoneUnavailableReason }: { phoneUnavailableReason: string
           showPhone: noop,
           showFlat: noop,
           resetView: noop,
-          keyboard: null,
           handle: null,
         }}
         controls={{
