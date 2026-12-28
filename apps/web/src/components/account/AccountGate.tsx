@@ -12,11 +12,13 @@ import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentQueryData } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { BasaltMark } from "../BasaltMark";
+import { BasaltWordmark } from "../BasaltWordmark";
+import { BrandMark } from "../BrandMark";
 import { Button } from "../ui/button";
-import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
+import { StandalonePage } from "../ui/standalone-page";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 
-const BASALT_NAME = "Basalt";
+const BRANDS = "it0base / Basalt";
 
 type PendingAccount = Extract<AccountState, { status: "signed-out" | "signing-in" }>;
 
@@ -55,12 +57,28 @@ function EnvironmentAccountGate({
   return <AccountSignInPage environmentId={environmentId} account={account} />;
 }
 
-function PoweredByBasalt() {
+function SignInHeader({
+  title,
+  description,
+}: {
+  readonly title: string;
+  readonly description: string;
+}) {
   return (
-    <span className="flex items-center gap-1.5 font-semibold tracking-wide text-foreground uppercase">
-      <BasaltMark className="h-3.5 w-auto shrink-0" aria-hidden />
-      {BASALT_NAME}
-    </span>
+    <>
+      <div className="flex items-center gap-2.5 text-foreground" role="img" aria-label={BRANDS}>
+        <BrandMark className="h-4 w-auto shrink-0" aria-hidden />
+        <span className="text-xl leading-none font-light text-muted-foreground" aria-hidden>
+          /
+        </span>
+        <span className="flex items-center gap-1.5" aria-hidden>
+          <BasaltMark className="h-4 w-auto shrink-0" />
+          <BasaltWordmark className="h-3 w-auto shrink-0" />
+        </span>
+      </div>
+      <h1 className="mt-6 text-xl leading-tight font-semibold">{title}</h1>
+      <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+    </>
   );
 }
 
@@ -98,8 +116,7 @@ function AccountSignInPage({
         <StandalonePage>
           {account.status === "signing-in" ? (
             <>
-              <StandalonePageHeader
-                context={<PoweredByBasalt />}
+              <SignInHeader
                 title={gt`Finish in your browser`}
                 description={gt`Sign in on the Basalt page. it0base opens by itself when you are done.`}
               />
@@ -115,8 +132,7 @@ function AccountSignInPage({
             </>
           ) : (
             <>
-              <StandalonePageHeader
-                context={<PoweredByBasalt />}
+              <SignInHeader
                 title={gt`Sign in to it0base`}
                 description={gt`it0base uses a Basalt account. If you do not have one, enter your email on the next page and we will create it.`}
               />
