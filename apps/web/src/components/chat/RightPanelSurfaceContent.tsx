@@ -10,7 +10,7 @@ import type {
   ThreadLinkedPullRequest,
   ThreadPullRequestLink,
 } from "@t3tools/contracts/threadPullRequest";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { lazy, Suspense, useState } from "react";
 import { LinkedThreadPane } from "./LinkedThreadPane";
 import SideThreadPane from "./SideThreadPane";
@@ -39,6 +39,7 @@ import {
   IssueDetailPanel,
   loadPullRequestDetailPanel,
   ThreadPullRequestsPanel,
+  VideoStagePanel,
 } from "./rightPanelSurfacePreload";
 
 const PreviewPanel = lazyPanel(async () => ({
@@ -47,9 +48,6 @@ const PreviewPanel = lazyPanel(async () => ({
 const DiffPanel = lazyPanel(() => import("../DiffPanel"));
 const DevicePanel = lazyPanel(async () => ({
   default: (await import("../device/DevicePanel")).DevicePanel,
-}));
-const VideoStagePanel = lazyPanel(async () => ({
-  default: (await import("../video/VideoStagePanel")).VideoStagePanel,
 }));
 const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
@@ -298,7 +296,7 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
         return (
           <PullRequestsUnavailableState
             title={gt`Pull requests unavailable`}
-            error={gt`Update this environment's T3 Code server to browse pull requests.`}
+            error={gt`Update this environment's it0base server to browse pull requests.`}
           />
         );
       }
@@ -361,7 +359,7 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
           <PullRequestsUnavailableState
             icon={<IssueGlyph.issue />}
             title={gt`Issues unavailable`}
-            error={gt`Update this environment's T3 Code server to browse issues.`}
+            error={gt`Update this environment's it0base server to browse issues.`}
           />
         );
       }
@@ -457,16 +455,20 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
           />
         </Suspense>
       );
-    case "video":
+    case "video": {
+      const videoThreadRef =
+        "threadId" in surface ? scopeThreadRef(surface.environmentId, surface.threadId) : threadRef;
+      const isOwnVideo = scopedThreadKey(videoThreadRef) === scopedThreadKey(threadRef);
       return (
         <Suspense fallback={null}>
           <VideoStagePanel
-            key={scopedThreadKey(threadRef)}
-            threadRef={threadRef}
-            composerDraftTarget={props.composerDraftTarget}
+            key={scopedThreadKey(videoThreadRef)}
+            threadRef={videoThreadRef}
+            composerDraftTarget={isOwnVideo ? props.composerDraftTarget : videoThreadRef}
           />
         </Suspense>
       );
+    }
     case "files":
     case "file":
       return null;

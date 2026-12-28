@@ -156,8 +156,10 @@ import { layerVideoRoutes } from "./video/videoHttp.ts";
 import * as PersonCutout from "./video/PersonCutout.ts";
 import * as VideoAttachments from "./video/VideoAttachments.ts";
 import * as VideoMedia from "./video/VideoMedia.ts";
+import * as VideoReferences from "./video/VideoReferences.ts";
 import * as VideoRenderer from "./video/VideoRenderer.ts";
 import * as VideoStudio from "./video/VideoStudio.ts";
+import * as VideoStyles from "./video/VideoStyles.ts";
 import * as VideoTranscriber from "./video/VideoTranscriber.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
@@ -274,7 +276,6 @@ import * as MuseUsageHome from "@t3tools/provider-muse/server/MuseUsageHome";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
-import * as WrappedService from "./wrapped/WrappedService.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
@@ -813,7 +814,9 @@ const layerServerRestart = Layer.effect(
 );
 
 const layerVideo = VideoStudio.layer.pipe(
+  Layer.provideMerge(VideoStyles.layer),
   Layer.provideMerge(VideoRenderer.layer),
+  Layer.provideMerge(VideoReferences.layer),
   Layer.provide(PersonCutout.layer),
   Layer.provide(VideoMedia.layer),
   Layer.provide(VideoTranscriber.layer.pipe(Layer.provide(SpeechModelStore.layer))),
@@ -916,12 +919,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
   // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
   Layer.provideMerge(
-    Layer.mergeAll(
-      ProjectStore.layer,
-      ThreadSearch.layer,
-      PendingSettleScripts.layer,
-      WrappedService.layer,
-    ),
+    Layer.mergeAll(ProjectStore.layer, ThreadSearch.layer, PendingSettleScripts.layer),
   ),
   Layer.provideMerge(SecretCheck.layer),
   Layer.provideMerge(SecretResolver.layer),

@@ -56,7 +56,7 @@ export function LabsSettingsPanel() {
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
         <FoldBackgroundUpdatesRow />
         {/* Clerk is only mounted when this build has T3 Connect. */}
-        {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
+        {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : null}
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
         <BackgroundCompactionRow />
@@ -226,8 +226,8 @@ function KeepRunningInTrayRow() {
       devicePreference
       description={
         navigator.platform.toLowerCase().includes("linux")
-          ? gt`Closing the window keeps T3 Code running in the system tray, so agents and remote connections keep working. Open or quit it from the tray icon. If your desktop has no system tray, closing the window quits T3 Code.`
-          : gt`Closing the window keeps T3 Code running in the system tray, so agents and remote connections keep working. Open or quit it from the tray icon.`
+          ? gt`Closing the window keeps it0base running in the system tray, so agents and remote connections keep working. Open or quit it from the tray icon. If your desktop has no system tray, closing the window quits it0base.`
+          : gt`Closing the window keeps it0base running in the system tray, so agents and remote connections keep working. Open or quit it from the tray icon.`
       }
       status={permissionMessage}
       control={

@@ -145,7 +145,6 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverRetryResourceTelemetry]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetUsageSummary]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverRefreshUsageRates]: AuthDiagnosticsReadScope,
-  [WS_METHODS.serverGetWrappedHistory]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverSignalProcess]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverReportClientActivity]: AuthOrchestrationReadScope,
   [WS_METHODS.serverReportClientError]: AuthOrchestrationReadScope,
@@ -153,6 +152,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.videoSubscribe]: AuthFilesystemReadScope,
   [WS_METHODS.videoReadVersion]: AuthFilesystemReadScope,
   [WS_METHODS.videoReadMedia]: AuthFilesystemReadScope,
+  [WS_METHODS.videoListStyles]: AuthOrchestrationReadScope,
   [WS_METHODS.accountSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.homeWidgetsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsSubscribe]: AuthOrchestrationReadScope,
@@ -353,9 +353,6 @@ const requiredScopesForRpcCall = (
 ): ReadonlyArray<AuthEnvironmentScope> => {
   if (method === WS_METHODS.serverRetryResourceTelemetry) {
     return [AuthEnvironmentMaintainScope, AuthDiagnosticsReadScope];
-  }
-  if (method === WS_METHODS.serverGetWrappedHistory) {
-    return [AuthDiagnosticsReadScope, AuthOrchestrationReadScope];
   }
   if (method === WS_METHODS.assetsCreateUrl) {
     const { resource } = decodeAssetCreateUrlInput(payload);

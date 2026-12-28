@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { PenLineIcon, SearchIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -59,8 +59,8 @@ export function SidebarThreadHeader({
 }: SidebarThreadHeaderProps) {
   const gt = useGT();
   const newThreadLabel = newThreadShortcutLabel
-    ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
-    : gt`New thread`;
+    ? gt`New video (${{ shortcut: newThreadShortcutLabel }})`
+    : gt`New video`;
 
   return (
     <div className="isolate flex items-center gap-1">
@@ -95,15 +95,15 @@ export function SidebarThreadHeader({
       <div className="flex shrink-0 items-center">
         {hasProjects ? projectScope : null}
         <SidebarHeaderIconButton
-          label={gt`New thread`}
+          label={gt`New video`}
           tooltip={
             showNewThreadInProjectHint ? (
               <span className="flex flex-col gap-0.5">
                 <span>{newThreadLabel}</span>
                 <span className="text-muted-foreground">
                   {newThreadInProjectShortcutLabel
-                    ? gt`New thread in current project: Shift+click (${{ shortcut: newThreadInProjectShortcutLabel }})`
-                    : gt`New thread in current project: Shift+click`}
+                    ? gt`New video in current project: Shift+click (${{ shortcut: newThreadInProjectShortcutLabel }})`
+                    : gt`New video in current project: Shift+click`}
                 </span>
               </span>
             ) : (
@@ -113,7 +113,7 @@ export function SidebarThreadHeader({
           disabled={newThreadDisabled}
           onClick={onNewThread}
         >
-          <SquarePenIcon />
+          <PenLineIcon />
         </SidebarHeaderIconButton>
       </div>
     </div>

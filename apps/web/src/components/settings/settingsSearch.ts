@@ -16,7 +16,7 @@ import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import type { MessageResolver } from "../../i18n/messages";
-import { commandLabel } from "./KeybindingsSettings.logic";
+import { commandLabel, isHiddenKeybindingCommand } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
 
 export type SettingsPath =
@@ -145,7 +145,6 @@ type SettingsNavGroup = {
   readonly paths: ReadonlyArray<SettingsPath>;
 };
 
-/** Sidebar order. A group with a hidden heading is set apart on screen by space alone. */
 const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
     heading: msg("Preferences"),
@@ -154,37 +153,52 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/general",
       "/settings/appearance",
       "/settings/chat",
-      "/settings/diffs",
       "/settings/keybindings",
       "/settings/voice",
-      "/settings/snap-shot",
     ],
   },
   {
     heading: msg("Agents"),
-    paths: [
-      "/settings/providers",
-      "/settings/tools",
-      "/settings/threads",
-      "/settings/browser",
-      "/settings/devices",
-      "/settings/scheduled-tasks",
-    ],
+    paths: ["/settings/providers", "/settings/threads"],
   },
   {
-    heading: msg("Code"),
-    paths: ["/settings/projects", "/settings/source-control", "/settings/worktrees"],
-  },
-  {
-    heading: msg("Connections"),
-    paths: ["/settings/connections", "/settings/access", "/settings/secrets"],
+    heading: msg("Workspace"),
+    paths: ["/settings/projects"],
   },
   {
     heading: msg("More"),
     headingHidden: true,
-    paths: ["/settings/maintenance", "/settings/labs", "/settings/about", "/settings/archived"],
+    paths: ["/settings/maintenance", "/settings/about", "/settings/archived"],
   },
 ];
+
+const HIDDEN_SETTINGS_PATHS: ReadonlySet<SettingsPath> = new Set([
+  "/settings/diffs",
+  "/settings/source-control",
+  "/settings/worktrees",
+  "/settings/labs",
+  "/settings/snap-shot",
+  "/settings/tools",
+  "/settings/browser",
+  "/settings/devices",
+  "/settings/scheduled-tasks",
+  "/settings/connections",
+  "/settings/access",
+  "/settings/secrets",
+]);
+
+const HIDDEN_SETTINGS_ITEM_IDS: ReadonlySet<string> = new Set([
+  "navigation-entries",
+  "cli-command",
+  "side-thread-open-target",
+  "file-link-open-target",
+  "add-project-starts-in",
+  "ghq-clone-layout",
+  "auto-settle-merged-threads",
+  "auto-settle-inactive-threads",
+  "days-before-auto-settle",
+  "auto-settle-keep-pull-requests",
+]);
 
 /** Built once, so the sidebar gets a stable list. */
 const NAV_GROUPS_WITHOUT_SECRETS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
@@ -203,21 +217,23 @@ export function keybindingSearchAnchorId<Command extends KeybindingCommand>(comm
 
 const untranslated = ((message) => message) as MessageResolver;
 
-const KEYBINDING_SEARCH_ITEMS = STATIC_KEYBINDING_COMMANDS.toSorted((left, right) =>
-  commandLabel(left).localeCompare(commandLabel(right)),
-).map((command) => {
-  const defaultKeys = DEFAULT_KEYBINDINGS.filter((binding) => binding.command === command).map(
-    (binding) => binding.key,
-  );
-  return {
-    id: keybindingSearchAnchorId(command),
-    title: commandLabel(command, untranslated),
-    to: "/settings/keybindings" as const,
-    keybindingCommand: command,
-    searchTerms: [command, ...defaultKeys],
-    secondary: true,
-  };
-});
+const KEYBINDING_SEARCH_ITEMS = STATIC_KEYBINDING_COMMANDS.filter(
+  (command) => !isHiddenKeybindingCommand(command),
+)
+  .toSorted((left, right) => commandLabel(left).localeCompare(commandLabel(right)))
+  .map((command) => {
+    const defaultKeys = DEFAULT_KEYBINDINGS.filter((binding) => binding.command === command).map(
+      (binding) => binding.key,
+    );
+    return {
+      id: keybindingSearchAnchorId(command),
+      title: commandLabel(command, untranslated),
+      to: "/settings/keybindings" as const,
+      keybindingCommand: command,
+      searchTerms: [command, ...defaultKeys],
+      secondary: true,
+    };
+  });
 
 export function sourceControlHostSettingsSearchId(kind: string) {
   return `source-control-host-${kind}` as const;
@@ -333,12 +349,12 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/projects",
     searchTerms: [
       msg("Project icon"),
-      msg("Checkouts"),
+      msg("Folder"),
       msg("Archive"),
       msg({ context: "verb, archives a project" })`Archive`,
       msg("Pin"),
       msg("Pinned projects come first in project pickers."),
-      msg("name icon emoji image checkout remove delete"),
+      msg("name icon emoji image folder path remove delete"),
     ],
   },
   {
@@ -504,11 +520,6 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("long lines code blocks diffs file previews")],
   },
   {
-    id: "composer-context",
-    title: msg("Composer context"),
-    to: "/settings/appearance",
-  },
-  {
     id: "shared-panel-width",
     title: msg("Shared panel width"),
     to: "/settings/appearance",
@@ -653,6 +664,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Guest links"),
     to: "/settings/labs",
     scope: "environment-defaults",
+    cloudOnly: true,
     searchTerms: [msg("beta share guest invite link teammate watch t3 connect tunnel")],
   },
   {
@@ -923,6 +935,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("T3 Connect join requests"),
     to: "/settings/general",
     desktopOnly: true,
+    cloudOnly: true,
     searchTerms: [msg("Notifications"), msg("Add machine")],
   },
   {
@@ -1218,24 +1231,11 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("about check for updates download install upgrade release")],
   },
   {
-    id: "update-track",
-    title: msg("Update track"),
-    to: "/settings/about",
-    searchTerms: [msg("release channel stable latest nightly prerelease")],
-    releaseChannelOnly: true,
-  },
-  {
     id: "cli-command",
     title: msg("t3 command"),
     to: "/settings/about",
     searchTerms: [msg("cli terminal shell path install command line")],
     desktopOnly: true,
-  },
-  {
-    id: "mobile-app",
-    title: msg("Mobile app"),
-    to: "/settings/about",
-    searchTerms: [msg("phone tablet iPhone iPad iOS Android App Store Google Play QR")],
   },
   {
     id: "welcome-page",
@@ -1522,7 +1522,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "pull-request-links-open-in-app",
-    title: msg("Open pull requests in T3 Code"),
+    title: msg("Open pull requests in it0base"),
     to: "/settings/diffs",
     searchTerms: [
       `pr commit links ${SOURCE_CONTROL_HOST_LABELS} browser external click default pull request view panel`,
@@ -1664,19 +1664,6 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("pull request pr guided review guide preferences taste prompt custom")],
     environmentOnly: true,
     scope: "project-defaults",
-  },
-  {
-    id: "project-actions",
-    title: msg("Actions"),
-    to: "/settings/projects",
-    scope: "project-defaults",
-    searchTerms: [msg("commands scripts setup run dev server checkout worktree t3.json import")],
-  },
-  {
-    id: "project-repositories",
-    title: msg("Repositories"),
-    to: "/settings/projects",
-    searchTerms: [msg("tracked folders multi repo workspace code-workspace rescan add folder")],
   },
   {
     id: "all-clients",
@@ -1885,7 +1872,8 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
 const RENAMED_SETTINGS_PATHS: ReadonlyMap<string, SettingsPath> = new Map([
   ["/settings/integrations", "/settings/browser"],
   ["/settings/storage", "/settings/maintenance"],
-  ["/settings/beta", "/settings/labs"],
+  ["/settings/beta", "/settings/general"],
+  ["/settings/labs", "/settings/general"],
 ]);
 const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
   "/settings/general",
@@ -2004,6 +1992,8 @@ export function filterAvailableSettingsSearchItems(
   const items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS;
   return items.filter(
     (item) =>
+      !HIDDEN_SETTINGS_PATHS.has(item.to) &&
+      !HIDDEN_SETTINGS_ITEM_IDS.has(item.id) &&
       (!item.cloudOnly || availability.hasCloudPublicConfig) &&
       (!item.environmentOnly || availability.hasEnvironment) &&
       (!item.providerSettingsOnly || availability.hasProviderSettingsEnvironment) &&

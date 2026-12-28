@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
+import desktopPackageJson from "../../package.json" with { type: "json" };
 import * as Electron from "electron";
 
 export interface ElectronAppMetadata {
@@ -109,7 +110,8 @@ export function toSystemLocaleTag(identifier: string, hourCycle?: "h12" | "h23")
 export const make = ElectronApp.of({
   metadata: Effect.gen(function* () {
     const appVersion = yield* Effect.try({
-      try: () => Electron.app.getVersion(),
+      // Run from source, Electron has no app manifest and reports its own version.
+      try: () => (Electron.app.isPackaged ? Electron.app.getVersion() : desktopPackageJson.version),
       catch: (cause) =>
         new ElectronAppMetadataReadError({
           property: "app-version",

@@ -273,7 +273,8 @@ import {
   SidebarThreadGroup,
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
-import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import { SidebarChromeFooter, SidebarPrimaryNav } from "./sidebar/SidebarChrome";
+import { openVideoStyles } from "../videoStylesStore";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
@@ -420,7 +421,7 @@ const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
 const REVEAL_ROW_CLASS_NAME =
   "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
-const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
+const SETTLED_SHELF_SHOWN_KEY = "t3code:sidebar:settled-shown";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
 
@@ -572,7 +573,7 @@ function useSidebarThreads(input: {
   // Minute-quantized clocks would delay second-precise snooze wakes by up to a minute.
   const snoozeWakeClock = useSnoozeWakeClock(threads);
   const [settledShelfExpanded, setSettledShelfExpanded] = useLocalStorage(
-    SETTLED_SHELF_EXPANDED_KEY,
+    SETTLED_SHELF_SHOWN_KEY,
     false,
     Schema.Boolean,
   );
@@ -1532,6 +1533,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
   });
+  const settledHeaderShown =
+    renderedSettledThreads.length > 0 || (settledShelfExpanded && settledCount > 0);
 
   const setThreadGroups = useSetThreadGroups();
   const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
@@ -2485,6 +2488,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       reach:
         2 * labelHeight +
         hints * (36 * scale + 1) +
+        (settledHeaderShown ? 0 : 32 * scale) +
         cardGrowth -
         (firstShelf ? Number.parseFloat(getComputedStyle(firstShelf).marginTop) : 0) -
         (viewport && dragScrollRef.current
@@ -3743,11 +3747,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const viewed = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
   const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
-  const canReuseCurrentProject = shouldCreateNewThreadInCurrentProject(
-    hasEnvironmentFilter,
-    scopeGroups.length,
-    projectGroups.length,
-  );
+  const canReuseCurrentProject =
+    viewed != null ||
+    shouldCreateNewThreadInCurrentProject(
+      hasEnvironmentFilter,
+      scopeGroups.length,
+      projectGroups.length,
+    );
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
@@ -3785,9 +3791,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     shortcutLabelForCommand(keybindings, "chat.new") ??
     (canReuseCurrentProject ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+  const activeStylesThreadRef =
+    routeThreadRef ??
+    (routeDraftThread
+      ? scopeThreadRef(routeDraftThread.environmentId, routeDraftThread.threadId)
+      : null);
+
   return (
     <SidebarFolderDrop>
-      <SidebarChromeHeader isElectron={isElectron} />
       <SidebarContent
         ref={sidebarContentRef}
         className={cn(
@@ -3834,6 +3845,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   onToggleProjectScopeKey={toggleProjectScopeKey}
                   onOpenProjectSettings={openProjectSettings}
                   onOpenAddProject={openAddProjectCommandPalette}
+                  settledCount={settledCount}
+                  showSettled={settledShelfExpanded}
+                  onToggleSettled={toggleSettledShelf}
                 />
               }
               onNewThread={handleNewThreadClick}
@@ -3850,6 +3864,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchResultKeys={searchResultKeys}
               searchHighlight={searchHighlight}
               onClearSearch={clearThreadSearch}
+            />
+            <SidebarPrimaryNav
+              stylesDisabled={activeStylesThreadRef === null}
+              onOpenStyles={() => {
+                if (activeStylesThreadRef) openVideoStyles(activeStylesThreadRef);
+              }}
             />
             {scopedProjectGroups.length > 0 && !showEmptyState ? (
               <div className="mt-1 flex px-2">
@@ -4010,7 +4030,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   </button>
                 </>
               ) : (
-                <T>No threads yet</T>
+                <T>No videos yet</T>
               )}
             </div>
           ) : null}
@@ -4440,6 +4460,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               count={settledCount}
                               dragging={from !== null}
                               isDropTarget={dragTargetSection === "settled"}
+                              hidden={!settledHeaderShown && from === null}
                               toggle={{
                                 expanded: settledShelfExpanded,
                                 onToggle: toggleSettledShelf,

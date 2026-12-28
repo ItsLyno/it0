@@ -14,6 +14,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { BasaltMark } from "../BasaltMark";
 import { BasaltWordmark } from "../BasaltWordmark";
 import { BrandMark } from "../BrandMark";
+import { VanillaDitherBackdrop } from "../VanillaDitherBackdrop";
 import { Button } from "../ui/button";
 import { StandalonePage } from "../ui/standalone-page";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
@@ -110,9 +111,13 @@ function AccountSignInPage({
   };
 
   return (
-    <div className="flex h-dvh flex-col bg-background">
+    <div
+      data-dither-backdrop-host=""
+      className="relative flex h-dvh flex-col bg-background surface-grain"
+    >
+      <VanillaDitherBackdrop />
       {isElectron ? <WorkspacePageHeader electron /> : null}
-      <main className="min-h-0 flex-1">
+      <main data-dither-backdrop-surface="true" className="min-h-0 flex-1">
         <StandalonePage>
           {account.status === "signing-in" ? (
             <>

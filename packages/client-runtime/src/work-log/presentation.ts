@@ -531,6 +531,14 @@ export function workEntryHiddenByToolCallVisibility(
   entry: WorkLogPresentationEntry,
   visibility: ToolCallVisibility,
 ): boolean {
+  if (visibility === "summary") {
+    if (entry.tone === "error" || entry.questionAnswer) return false;
+    return (
+      entry.itemType === "reasoning" ||
+      HIDEABLE_TOOL_CALL_ITEM_TYPES.has(entry.itemType) ||
+      isCommandCompletion(entry.structuredPayload)
+    );
+  }
   if (visibility === "showAll" || !HIDEABLE_TOOL_CALL_ITEM_TYPES.has(entry.itemType)) return false;
   if (visibility !== "hideSuccessful") return true;
   return entry.toolLifecycleStatus === "completed" && !workEntryDisplayIndicatesToolFailure(entry);

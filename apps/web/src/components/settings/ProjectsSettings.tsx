@@ -10,7 +10,6 @@ import { useEnvironmentsWithScope } from "../../state/session";
 import { PageEmptyState } from "../PageEmptyState";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectSettingsPanel } from "./ProjectSettingsPanel";
 import { scopeProjectSettingsGroup } from "./ProjectSettingsPanel.logic";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -68,7 +67,7 @@ export function ProjectsSettings() {
             <PageEmptyState
               icon={<FolderOpenIcon />}
               title={gt`Choose a project`}
-              description={gt`Choose a project to manage its name, icon, checkouts and actions.`}
+              description={gt`Choose a project to manage its name, icon, and default model.`}
             >
               <Button
                 size="sm"
@@ -85,7 +84,6 @@ export function ProjectsSettings() {
                 <ProjectList />
               </SettingsSection>
             ) : null}
-            <ProjectActionsSettings />
           </div>
         </SettingsPageContainer>
       )}

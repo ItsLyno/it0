@@ -63,6 +63,7 @@ const TOOL_CALL_VISIBILITY_OPTIONS: ReadonlyArray<{
   readonly value: ToolCallVisibility;
   readonly label: string | Msg;
 }> = [
+  { value: "summary", label: msg("Summary") },
   { value: "showAll", label: msg("Show all") },
   { value: "hideSuccessful", label: msg("Hide successful") },
   { value: "hideAll", label: msg("Hide all") },

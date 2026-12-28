@@ -32,6 +32,26 @@ import { getKeyboardLayoutMap } from "@t3tools/shared/keyboardLayout";
 import { isMacPlatform } from "../../lib/utils";
 import { METRIC_OPTIONS, WINDOW_OPTIONS } from "../usage/usageShortcuts";
 
+const HIDDEN_KEYBINDING_COMMAND_PREFIXES = ["terminal.", "preview."] as const;
+
+const HIDDEN_KEYBINDING_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
+  "pullRequest.copyNumber",
+  "diff.toggle",
+  "composer.host",
+  "composer.cycleHost",
+  "composer.workspace",
+  "composer.previousWorktree",
+  "composer.branch",
+  "editor.openFavorite",
+]);
+
+export function isHiddenKeybindingCommand(command: KeybindingCommand): boolean {
+  return (
+    HIDDEN_KEYBINDING_COMMANDS.has(command) ||
+    HIDDEN_KEYBINDING_COMMAND_PREFIXES.some((prefix) => command.startsWith(prefix))
+  );
+}
+
 // Rank every usage command; mixing rank and alphabetical comparisons makes order input-dependent.
 const usageCommandOrder = new Map<KeybindingCommand, number>(
   [
@@ -350,6 +370,7 @@ export function buildKeybindingRows(
   }
   const rowsById = new Map<string, KeybindingRow>();
   for (const [index, binding] of keybindings.entries()) {
+    if (isHiddenKeybindingCommand(binding.command)) continue;
     const defaultBinding = defaultBindingForBinding(binding, keybindings);
     const key = shortcutToKeybindingInput(binding.shortcut);
     const when = whenAstToExpression(binding.whenAst);
@@ -374,7 +395,7 @@ export function buildKeybindingRows(
   // List commands with no shortcut so search finds them and they can be assigned in place.
   const boundCommands = new Set(keybindings.map((binding) => binding.command));
   for (const command of STATIC_KEYBINDING_COMMANDS) {
-    if (boundCommands.has(command)) continue;
+    if (boundCommands.has(command) || isHiddenKeybindingCommand(command)) continue;
     const id = keybindingRowId(command, "", "");
     rowsById.set(id, {
       id,
@@ -552,9 +573,11 @@ export function buildKeybindingCommandOptions(
   keybindings: ResolvedKeybindingsConfig,
   resolve: MessageResolver = mSource,
 ): ReadonlyArray<KeybindingCommandOption> {
-  const commands = new Set<KeybindingCommand>(STATIC_KEYBINDING_COMMANDS);
+  const commands = new Set<KeybindingCommand>(
+    STATIC_KEYBINDING_COMMANDS.filter((command) => !isHiddenKeybindingCommand(command)),
+  );
   for (const binding of keybindings) {
-    commands.add(binding.command);
+    if (!isHiddenKeybindingCommand(binding.command)) commands.add(binding.command);
   }
   const labels = new Map<KeybindingCommand, string>();
   const label = (command: KeybindingCommand) => {

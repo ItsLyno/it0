@@ -109,33 +109,3 @@ export function createDuoControl(options: {
     clear,
   };
 }
-
-export function createDuoPinch(options: {
-  angle: () => number;
-  contains: (x: number, y: number) => boolean;
-  change: (angle: number | null) => void;
-}) {
-  let angle: number | null = null;
-  return {
-    begin(x: number, y: number) {
-      if (!options.contains(x, y)) return false;
-      angle = Math.max(0, Math.min(180, options.angle()));
-      return true;
-    },
-    move(logScale: number) {
-      if (angle === null || !Number.isFinite(logScale)) return;
-      const next = Math.max(0, Math.min(180, angle + logScale * 120));
-      if (next === angle) return;
-      angle = next;
-      options.change(next);
-    },
-    end() {
-      if (angle === null) return;
-      angle = null;
-      options.change(null);
-    },
-    get active() {
-      return angle !== null;
-    },
-  };
-}

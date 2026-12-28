@@ -75,8 +75,9 @@ class ContextMenuImageCopyError extends Schema.TaggedError<ContextMenuImageCopyE
   }
 }
 // Match --workspace-topbar-height in apps/web/src/index.css; native macOS buttons stay 14 points at any zoom.
-const WORKSPACE_TOPBAR_HEIGHT = 52;
+const WORKSPACE_TOPBAR_HEIGHT = 44;
 const MACOS_WINDOW_BUTTON_RADIUS = 7;
+const MACOS_TOPBAR_CENTER = WORKSPACE_TOPBAR_HEIGHT / 2;
 
 function parseMailtoAddress(rawUrl: string): Option.Option<string> {
   let url: URL;
@@ -98,8 +99,7 @@ function syncMacosWindowButtons(window: Electron.BrowserWindow): void {
   window.setWindowButtonPosition({
     x: 16,
     y: Math.round(
-      (WORKSPACE_TOPBAR_HEIGHT * window.webContents.getZoomFactor()) / 2 -
-        MACOS_WINDOW_BUTTON_RADIUS,
+      MACOS_TOPBAR_CENTER * window.webContents.getZoomFactor() - MACOS_WINDOW_BUTTON_RADIUS,
     ),
   });
 }
@@ -473,7 +473,7 @@ function getWindowTitleBarOptions(
       titleBarStyle: "hiddenInset",
       trafficLightPosition: {
         x: 16,
-        y: WORKSPACE_TOPBAR_HEIGHT / 2 - MACOS_WINDOW_BUTTON_RADIUS,
+        y: MACOS_TOPBAR_CENTER - MACOS_WINDOW_BUTTON_RADIUS,
       },
     };
   }
@@ -499,7 +499,9 @@ function syncWindowAppearance(
       return;
     }
 
-    window.setBackgroundColor(getInitialWindowBackgroundColor(shouldUseDarkColors));
+    window.setBackgroundColor(
+      platform === "darwin" ? "#00000000" : getInitialWindowBackgroundColor(shouldUseDarkColors),
+    );
     const { titleBarOverlay } = getWindowTitleBarOptions(shouldUseDarkColors, platform);
     if (hasTitleBarOverlay && typeof titleBarOverlay === "object") {
       window.setTitleBarOverlay(titleBarOverlay);
@@ -640,8 +642,16 @@ export const make = Effect.gen(function* () {
       minHeight: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height,
       show: false,
       autoHideMenuBar: true,
-      ...(environment.platform === "darwin" ? { disableAutoHideCursor: true } : {}),
-      backgroundColor: getInitialWindowBackgroundColor(shouldUseDarkColors),
+      ...(environment.platform === "darwin"
+        ? {
+            disableAutoHideCursor: true,
+            vibrancy: "sidebar" as const,
+            visualEffectState: "active" as const,
+            backgroundColor: "#00000000",
+          }
+        : {
+            backgroundColor: getInitialWindowBackgroundColor(shouldUseDarkColors),
+          }),
       ...iconOption,
       title: environment.displayName,
       ...getWindowTitleBarOptions(shouldUseDarkColors, environment.platform),

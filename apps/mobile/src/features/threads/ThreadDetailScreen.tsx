@@ -78,6 +78,7 @@ import {
   type OrchestrationV2ProviderSession,
 } from "@t3tools/contracts/orchestrationV2";
 import type { UsageLimitsReport } from "@t3tools/contracts/providerUsageLimits";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type { ServerConfig as T3ServerConfig } from "@t3tools/contracts/server";
 import {
   codexArtifactTemplatePromptToAppend,
@@ -682,8 +683,8 @@ function ThreadDetailBody(
   );
   const preferences = useAtomValue(mobilePreferencesAtom);
   const toolCallVisibility = AsyncResult.isSuccess(preferences)
-    ? (preferences.value.toolCallVisibility ?? "showAll")
-    : "showAll";
+    ? (preferences.value.toolCallVisibility ?? DEFAULT_CLIENT_SETTINGS.toolCallVisibility)
+    : DEFAULT_CLIENT_SETTINGS.toolCallVisibility;
   const foldBackgroundUpdates =
     AsyncResult.isSuccess(preferences) && preferences.value.foldBackgroundUpdates === true;
   const openAtLastUserMessage = AsyncResult.isSuccess(preferences)

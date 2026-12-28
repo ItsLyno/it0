@@ -48,9 +48,10 @@ export function useEnvironmentStageLabel(): string {
 }
 
 export function useSidebarStageBackdropVariant(
-  mode: EnvironmentIdentificationMode,
+  _mode: EnvironmentIdentificationMode,
 ): SidebarStageBackdropVariant | null {
-  return resolveSidebarStageBackdropVariant(useEnvironmentStageLabel(), mode);
+  useEnvironmentStageLabel();
+  return null;
 }
 
 export function SidebarStageBackdrop({ variant }: { variant: SidebarStageBackdropVariant }) {

@@ -118,7 +118,7 @@ import {
 } from "@t3tools/client-runtime/user-message";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
-import type { ToolCallVisibility } from "@t3tools/contracts/settings";
+import { DEFAULT_CLIENT_SETTINGS, type ToolCallVisibility } from "@t3tools/contracts/settings";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import {
   hasThreadLinks,
@@ -2921,7 +2921,7 @@ function renderFeedEntry(
         >
           {presentation.attribution === "t3code" ? (
             <Text className="mb-1 pr-1 font-t3-medium text-2xs text-foreground-muted opacity-60">
-              {m(msg("Sent by T3 Code"))}
+              {m(msg("Sent by it0base"))}
             </Text>
           ) : null}
           {presentation.guestName !== undefined ? (
@@ -3597,7 +3597,7 @@ function useThreadFeedPresentation(
         hasSubagents: props.onOpenAgents !== undefined,
         environmentId: props.environmentId,
         childThreadInputs: props.childThreadInputs,
-        toolCallVisibility: props.toolCallVisibility ?? "showAll",
+        toolCallVisibility: props.toolCallVisibility ?? DEFAULT_CLIENT_SETTINGS.toolCallVisibility,
         foldBackgroundUpdates: props.foldBackgroundUpdates ?? false,
         revealedMessageId,
         windowsHost: props.windowsHost ?? false,
@@ -4724,7 +4724,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     jumpReady &&
     !presentedFeed.some((entry) => threadFeedEntryMatchesSource(entry, jumpToMessageId))
       ? messageFoldRunId(props.feed, jumpToMessageId, presentedFeed, props.latestRun, {
-          toolCallVisibility: props.toolCallVisibility ?? "showAll",
+          toolCallVisibility:
+            props.toolCallVisibility ?? DEFAULT_CLIENT_SETTINGS.toolCallVisibility,
           foldBackgroundUpdates: props.foldBackgroundUpdates ?? false,
           hasSubagents: props.onOpenAgents !== undefined,
         })

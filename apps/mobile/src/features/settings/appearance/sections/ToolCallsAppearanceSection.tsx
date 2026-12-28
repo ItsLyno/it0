@@ -1,6 +1,6 @@
 import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
-import type { ToolCallVisibility } from "@t3tools/contracts/settings";
+import { DEFAULT_CLIENT_SETTINGS, type ToolCallVisibility } from "@t3tools/contracts/settings";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { View } from "react-native";
 
@@ -14,6 +14,7 @@ const TOOL_CALL_VISIBILITY_OPTIONS: ReadonlyArray<{
   readonly value: ToolCallVisibility;
   readonly label: string | Msg;
 }> = [
+  { value: "summary", label: msg("Summary") },
   { value: "showAll", label: msg("Show all") },
   { value: "hideSuccessful", label: msg("Hide successful") },
   { value: "hideAll", label: msg("Hide all") },
@@ -26,7 +27,7 @@ export function ToolCallsAppearanceSection() {
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const preferences = useAtomValue(mobilePreferencesAtom);
   const selected = AsyncResult.isSuccess(preferences)
-    ? (preferences.value.toolCallVisibility ?? "showAll")
+    ? (preferences.value.toolCallVisibility ?? DEFAULT_CLIENT_SETTINGS.toolCallVisibility)
     : null;
 
   return (

@@ -166,6 +166,8 @@ interface BranchToolbarProps {
   onCheckoutPullRequestRequest?: (reference: string) => void;
   onComposerFocusRequest?: () => void;
   composerTarget?: ComposerThreadTarget | undefined;
+  /** Shown at the start of the composer strip, such as the video style. */
+  leading?: ReactNode;
   /** Shown at the end of the composer strip, such as the new thread's permissions. */
   trailing?: ReactNode;
   availableEnvironments?: readonly EnvironmentOption[];
@@ -765,6 +767,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   composerTarget,
   availableEnvironments,
   onEnvironmentChange,
+  leading,
   trailing,
 }: BranchToolbarProps) {
   const m = useMessages();
@@ -922,6 +925,7 @@ export const BranchToolbar = memo(function BranchToolbar({
       data-compact={labelsOverflow ? "" : undefined}
       className={cn("gap-1 text-xs font-normal text-foreground/70 dark:text-muted-foreground")}
     >
+      {leading}
       {showGitControls ? (
         <div className="contents @xl/composer-surface:hidden">
           <RunContextSelector {...runContextProps} />
@@ -1008,7 +1012,7 @@ export const BranchToolbar = memo(function BranchToolbar({
           {...(onComposerFocusRequest ? { onComposerFocusRequest } : {})}
         />
       )}
-      {trailing}
+      {trailing ? <div className="ms-auto">{trailing}</div> : null}
     </ComposerSurface.ContextStrip>
   );
 });

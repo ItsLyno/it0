@@ -1,11 +1,10 @@
-import { toTsv } from "@betteroffice/xlsx/headless";
-import { isCompoundOfficeFile } from "./officeEncryptedStreams";
 import { previewUnlock } from "./previewUnlock";
-import { boundedArchive, prepareOffice } from "./officeArchive";
+import { boundedArchive } from "./officeArchive";
 import { PREVIEW_PAGE_ROWS } from "./largeTextProtocol";
 import type { OfficeWorkerRequest, OfficeWorkerResult } from "./officePreviewProtocol";
 import type { openEpub } from "./epubPreview";
 import { PreviewError, previewFailure } from "./previewFailure";
+import { toTsv } from "./tsv";
 
 let epub: Awaited<ReturnType<typeof openEpub>> | undefined;
 let pendingEpubPage: number | undefined;
@@ -13,7 +12,7 @@ let renderingEpub = false;
 let epubAssets: string[] = [];
 let workbook: Extract<OfficeWorkerResult, { type: "ods" }>["sheets"] = [];
 function reply(result: OfficeWorkerResult) {
-  self.postMessage(result, { transfer: "bytes" in result ? [result.bytes] : [] });
+  self.postMessage(result, { transfer: [] });
 }
 async function handle(input: Exclude<OfficeWorkerRequest, { type: "unlock" }>, password?: string) {
   if (input.type === "epub-page") {
@@ -72,13 +71,6 @@ async function handle(input: Exclude<OfficeWorkerRequest, { type: "unlock" }>, p
         (input.index + 1) * PREVIEW_PAGE_ROWS,
       ),
     });
-    return;
-  }
-  if (input.kind === "docx" || input.kind === "xlsx" || input.kind === "pptx") {
-    const bytes = isCompoundOfficeFile(input.bytes)
-      ? (await import("./officeEncryption")).decryptOffice(input.bytes, password)
-      : input.bytes;
-    reply({ type: input.kind, ...(await prepareOffice(bytes, input.kind, password)) });
     return;
   }
   if (input.kind === "epub") {

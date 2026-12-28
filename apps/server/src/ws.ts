@@ -184,10 +184,12 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as BasaltAccount from "./account/BasaltAccount.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as VideoStudio from "./video/VideoStudio.ts";
+import * as VideoStyles from "./video/VideoStyles.ts";
 import {
   issueVideoImportUrl,
   videoMarkResult,
   videoPreviewMedia,
+  videoStyleList,
   videoVersionView,
 } from "./video/videoHttp.ts";
 import * as Keybindings from "./keybindings.ts";
@@ -348,7 +350,6 @@ import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
-import * as WrappedService from "./wrapped/WrappedService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -3500,6 +3501,7 @@ const layerWsRpc = (
         const basaltAccount = yield* BasaltAccount.BasaltAccount;
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
         const videoStudio = yield* VideoStudio.VideoStudio;
+        const videoStyles = yield* VideoStyles.VideoStyles;
         const workflows = yield* Workflows.Workflows;
         const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
         // The service's messages are built from its own attributes, so they are safe to send.
@@ -3532,7 +3534,6 @@ const layerWsRpc = (
                 Effect.orElseSucceed(() => null),
               );
         const usage = yield* UsageService.UsageService;
-        const wrapped = yield* WrappedService.WrappedService;
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         const repositoryIdentityResolver =
@@ -4105,8 +4106,8 @@ const layerWsRpc = (
             videoStudio.media(cwd, mediaKey).pipe(Effect.flatMap(videoPreviewMedia)),
           [WS_METHODS.videoPrepareMedia]: ({ cwd, mediaKey }) =>
             videoStudio.ingest(cwd, mediaKey).pipe(Effect.asVoid),
-          [WS_METHODS.videoMoveMedia]: ({ cwd, mediaKey, folder }) =>
-            videoStudio.moveMedia(cwd, mediaKey, folder),
+          [WS_METHODS.videoMoveMedia]: ({ cwd, mediaKey, folder, name }) =>
+            videoStudio.moveMedia(cwd, mediaKey, folder, name),
           [WS_METHODS.videoImport]: (input) =>
             videoStudio.ensureLayout(input.cwd).pipe(Effect.andThen(issueVideoImportUrl(input))),
           [WS_METHODS.videoAddMark]: ({ cwd, videoId, mark }) =>
@@ -4117,6 +4118,8 @@ const layerWsRpc = (
             videoStudio.exportVersion({ root: cwd, videoId }, version, title).pipe(Effect.asVoid),
           [WS_METHODS.videoCancelExport]: ({ cwd, videoId, version }) =>
             videoStudio.cancelExport({ root: cwd, videoId }, version),
+          [WS_METHODS.videoListStyles]: () => videoStyles.list.pipe(Effect.flatMap(videoStyleList)),
+          [WS_METHODS.videoRemoveStyle]: ({ id }) => videoStyles.remove(id),
           [WS_METHODS.accountSubscribe]: () => basaltAccount.subscribe(),
           [WS_METHODS.accountStartSignIn]: () => basaltAccount.startSignIn(),
           [WS_METHODS.accountCancelSignIn]: () => basaltAccount.cancelSignIn(),
@@ -4534,7 +4537,6 @@ const layerWsRpc = (
             processResourceMonitor.readHistory(input),
           [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
-          [WS_METHODS.serverGetWrappedHistory]: () => wrapped.read(),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),

@@ -1,4 +1,5 @@
 import * as Equal from "effect/Equal";
+import { tellVideoStyle } from "../../videoStylesStore";
 import { type M, useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -1072,7 +1073,7 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     const threadIdForSend = activeThread.id;
     const sendSnapshot = snapshotComposerSend({
-      prompt: promptForSend,
+      prompt: tellVideoStyle(scopeThreadRef(environmentId, threadIdForSend), promptForSend),
       images: composerImages,
       files: composerFiles,
       terminalContexts: composerTerminalContexts,

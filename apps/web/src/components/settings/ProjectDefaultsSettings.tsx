@@ -372,7 +372,6 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         <>
           {modelRow}
           {fallbackRow}
-          {workspaceRow}
         </>
       ) : category === "general" ? (
         <>

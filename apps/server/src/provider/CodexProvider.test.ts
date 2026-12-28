@@ -23,6 +23,7 @@ import {
   codexSupportedRuntimeModes,
   makeCodexSkillsProbe,
   mapCodexModelCapabilities,
+  withLoopbackOutsideProxy,
 } from "./CodexProvider.ts";
 
 const defaultCodexSettings = Schema.decodeSync(CodexSettings)({});
@@ -461,4 +462,14 @@ it("offers only the modes whose sandbox Codex's managed requirements allow", () 
   assert.strictEqual(codexSupportedRuntimeModes({ requirements: null }), undefined);
   assert.strictEqual(codexSupportedRuntimeModes({ requirements: {} }), undefined);
   assert.strictEqual(codexSupportedRuntimeModes(undefined), undefined);
+});
+
+it("keeps T3's local MCP endpoint off the proxy without dropping the user's exceptions", () => {
+  const hosts = "corp.local,localhost,127.0.0.1,::1";
+  assert.deepStrictEqual(withLoopbackOutsideProxy({ PATH: "/bin", no_proxy: "corp.local" }), {
+    PATH: "/bin",
+    NO_PROXY: hosts,
+    no_proxy: hosts,
+  });
+  assert.deepStrictEqual(withLoopbackOutsideProxy({ NO_PROXY: "*" }), { NO_PROXY: "*" });
 });

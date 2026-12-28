@@ -128,21 +128,69 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --appearance-contrast-target: black;
   --app-scrollbar-thumb: rgb(217 217 217);
   --app-scrollbar-thumb-hover: rgb(191 191 191);
-  /*
-   * Compact UI geometry. Keep these values semantic so sidebar, palette,
-   * tooltip, and toolbar controls cannot quietly drift apart.
-   */
-  --control-radius: 0.5rem;
-  --sidebar-content-inset: 0.5rem;
-  --sidebar-control-gap: 0.5rem;
+  --noir-gap-xs: 4px;
+  --noir-gap-sm: 8px;
+  --noir-gap-md: 16px;
+  --noir-gap-lg: 24px;
+  --noir-gap-xl: 32px;
+  --noir-gap-2xl: 48px;
+  --md3-nav-rail-width: 56px;
+  --md3-nav-drawer-width: 248px;
+  --md3-nav-item-height: 28px;
+  --md3-nav-active-indicator-radius: 8px;
+  --noir-radius-xs: 8px;
+  --noir-radius-sm: 12px;
+  --noir-radius-md: 16px;
+  --noir-radius-lg: 20px;
+  --noir-radius-xl: 24px;
+  --noir-radius-2xl: 28px;
+  --noir-radius-full: 9999px;
+  --noir-radius-card: 16px;
+  --noir-radius-button: 20px;
+  --noir-radius-input: 14px;
+  --noir-radius-modal: 24px;
+  --noir-radius-badge: 8px;
+  --page-shell-chrome: #f4f5f6;
+  --page-shell-surface: #ffffff;
+  --page-shell-bg: linear-gradient(180deg, #ffffff 0%, #fafbfb 100%);
+  --page-shell-border: rgba(9, 9, 11, 0.08);
+  --page-shell-radius: 20px;
+  --page-shell-inset: 0px;
+  --page-section-gap: 24px;
+  --page-content-padding: 24px;
+  --page-content-padding-mobile: 16px;
+  --noir-transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --noir-transition-base: 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  --noir-transition-slow: 300ms cubic-bezier(0.4, 0, 0.2, 1);
+  --noir-transition-spring: 400ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  --duration-stagger: 40ms;
+  --duration-micro: 80ms;
+  --duration-quick: 150ms;
+  --duration-quick-exit: 110ms;
+  --duration-fast: 250ms;
+  --duration-medium: 350ms;
+  --duration-slow: 400ms;
+  --duration-very-slow: 500ms;
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --noir-shadow-sm: 0 1px 2px rgba(9, 9, 11, 0.05);
+  --noir-shadow-md: 0 4px 10px -2px rgba(9, 9, 11, 0.08), 0 2px 4px -1px rgba(9, 9, 11, 0.04);
+  --noir-shadow-lg: 0 12px 20px -4px rgba(9, 9, 11, 0.1), 0 4px 8px -2px rgba(9, 9, 11, 0.05);
+  --noir-shadow-xl: 0 24px 32px -6px rgba(9, 9, 11, 0.12), 0 8px 16px -4px rgba(9, 9, 11, 0.07);
+  --noir-shadow-inner: inset 0 1px 2px 0 rgba(9, 9, 11, 0.05);
+  --noir-shadow-card: 0 1px 3px rgba(9, 9, 11, 0.06), 0 1px 2px rgba(9, 9, 11, 0.04);
+  --control-radius: var(--noir-radius-sm);
+  --sidebar-content-inset: var(--noir-gap-sm);
+  --sidebar-control-gap: var(--noir-gap-sm);
   --sidebar-icon-color: color-mix(
     in srgb,
     var(--contrast-sidebar-muted-foreground) 85%,
     var(--sidebar)
   );
   --sidebar-row-content-inset: 0.625rem;
-  --command-shell-inset: 0.5rem;
-  --command-content-inset: 1rem;
+  --command-shell-inset: var(--noir-gap-sm);
+  --command-content-inset: var(--noir-gap-md);
   --floating-content-inset: 0.75rem;
   /* App layer order: the bottom terminal drawer (45, above the timeline minimap),
      docked sheets, then the floating preview player (47–49, see
@@ -172,12 +220,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --font-size-prompt-touch: max(var(--font-size-prompt, 1rem), 16px);
   /* Horizontal gutter shared by the page header and the chat column, clear of
      the device's safe area. */
-  --workspace-gutter: 0.75rem;
+  --workspace-gutter: var(--page-content-padding-mobile);
   --workspace-gutter-start: calc(env(safe-area-inset-left) + var(--workspace-gutter));
   --workspace-gutter-end: calc(env(safe-area-inset-right) + var(--workspace-gutter));
 
   @variant sm {
-    --workspace-gutter: 1.25rem;
+    --workspace-gutter: var(--page-content-padding);
     --workspace-titlebar-control-size: 1.75rem;
   }
 
@@ -188,6 +236,16 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --app-scrollbar-thumb-hover: rgb(255 255 255 / 45%);
     --glass-blur: 16px;
     --glass-saturation: 1.08;
+    --noir-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+    --noir-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+    --noir-shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.5);
+    --noir-shadow-xl: 0 16px 48px rgba(0, 0, 0, 0.6);
+    --noir-shadow-inner: inset 0 1px 2px rgba(0, 0, 0, 0.3);
+    --noir-shadow-card: 0 4px 24px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.03);
+    --page-shell-chrome: #000000;
+    --page-shell-surface: #0a0b0c;
+    --page-shell-bg: linear-gradient(160deg, #0c0d0f 0%, #070809 100%);
+    --page-shell-border: rgba(255, 255, 255, 0.06);
   }
 }
 
@@ -209,7 +267,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    default stacks are mirrored in `appearanceFonts.ts`. */
 @theme {
   --font-sans:
-    -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+    "Onest Variable", -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui,
+    sans-serif;
   --font-mono:
     ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -274,6 +333,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --animate-step-in: step-in 180ms ease-out;
   --animate-step-ping: step-ping 520ms ease-out;
   --animate-check-draw: check-draw 200ms ease-out;
+  /* Flips through EffortSlider's 36 pre-rendered frames; compositor-only, at 8 fps. */
+  --animate-effort-steam: effort-steam 4.5s steps(36) infinite;
+  /* One-shot reward when the reasoning level goes up; the pop and sparks wait for the thumb. */
+  --animate-effort-pop: effort-pop 520ms 90ms ease-out;
+  --animate-effort-spark: effort-spark 720ms cubic-bezier(0.12, 0.75, 0.3, 1) both;
+  --animate-effort-value: effort-value 380ms cubic-bezier(0.2, 0.85, 0.25, 1);
   /* The voice level's bars grow in once when its capsule appears. */
   --animate-voice-level-in: voice-level-in 240ms ease-out;
   --color-warning-foreground: var(--warning-foreground);
@@ -332,12 +397,13 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-sidebar-row-active: var(--contrast-sidebar-row-active);
   --color-sidebar-row-selected: var(--contrast-sidebar-row-selected);
   --color-sidebar-border: var(--contrast-sidebar-border);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-xs: var(--noir-radius-xs);
+  --radius-sm: var(--noir-radius-sm);
+  --radius-md: var(--noir-radius-md);
+  --radius-lg: var(--noir-radius-lg);
+  --radius-xl: var(--noir-radius-xl);
+  --radius-2xl: var(--noir-radius-2xl);
+  --radius-3xl: calc(var(--noir-radius-2xl) + 4px);
   @keyframes skeleton {
     /* The single loading-bar breath used by every skeleton: one opacity pulse
        per container, stepped so however many bars sit under it, the compositor
@@ -355,6 +421,44 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     }
     100% {
       opacity: 1;
+    }
+  }
+  @keyframes effort-pop {
+    28% {
+      scale: var(--pop-scale);
+    }
+    55% {
+      scale: 0.92;
+    }
+    78% {
+      scale: 1.04;
+    }
+  }
+  @keyframes effort-spark {
+    from {
+      opacity: 0;
+    }
+    12%,
+    60% {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+      translate: var(--spark-x) var(--spark-y);
+    }
+  }
+  @keyframes effort-value {
+    from {
+      opacity: 0;
+      translate: 0 85%;
+    }
+    60% {
+      translate: 0 -12%;
+    }
+  }
+  @keyframes effort-steam {
+    to {
+      translate: 0 -100%;
     }
   }
   @keyframes stash-pulse-row {
@@ -1318,7 +1422,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
 :root {
   color-scheme: light;
-  --radius: 0.5rem;
+  --radius: var(--noir-radius-md);
   --background: var(--color-zinc-25);
   --app-chrome-background: var(--background);
   --toolbar-background: var(--app-chrome-background);
@@ -3017,4 +3121,214 @@ code {
 
 .messages-timeline-scroll:focus-visible {
   outline: none;
+}
+
+.sidebar-stage-backdrop {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  :root {
+    --page-shell-inset: 10px;
+    --workspace-controls-top: var(--page-shell-inset);
+    --workspace-controls-right: calc(env(safe-area-inset-right) + var(--page-shell-inset) + 1rem);
+  }
+
+  [data-slot="sidebar-wrapper"] {
+    background-color: var(--page-shell-chrome);
+    background-image: none;
+  }
+
+  [data-slot="sidebar-wrapper"] [data-slot="sidebar-container"] {
+    padding: 0;
+  }
+
+  [data-slot="sidebar-wrapper"] [data-slot="sidebar-inner"] {
+    background-color: var(--page-shell-chrome);
+    background-image: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  [data-slot="sidebar-inset"] {
+    --background: var(--page-shell-surface);
+    position: relative;
+    z-index: 20;
+    margin: 0 var(--page-shell-inset) var(--page-shell-inset) 0;
+    height: calc(100% - var(--page-shell-inset)) !important;
+    border: 1px solid var(--page-shell-border);
+    border-radius: var(--page-shell-radius);
+    background-color: var(--page-shell-surface);
+    background-image: var(--page-shell-bg);
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+    box-shadow: var(--noir-shadow-md);
+    overflow: hidden;
+  }
+
+  [data-slot="sidebar-inset"]
+    :is(
+      [data-chat-layout],
+      [data-chat-column],
+      [data-workspace-area="conversation"],
+      [data-chat-canvas],
+      [data-chat-header]
+    ) {
+    background-color: transparent;
+    background-image: none;
+  }
+
+  [data-slot="sidebar"][data-state="collapsed"] ~ [data-slot="sidebar-inset"] {
+    margin-inline-start: var(--page-shell-inset);
+  }
+
+  [data-slot="sidebar-inset"] [data-chat-header] {
+    padding-inline-start: 1.25rem;
+    padding-inline-end: 1.25rem;
+  }
+
+  :is(
+      [data-sidebar-state="collapsed"]:not([data-sidebar-drag-state="expanded"]),
+      [data-sidebar-drag-state="collapsed"]
+    )
+    [data-slot="sidebar-inset"]
+    [data-chat-header] {
+    padding-inline-start: calc(var(--workspace-titlebar-content-left) - var(--page-shell-inset));
+  }
+
+  html.electron,
+  html.electron body,
+  html.electron [data-slot="sidebar-wrapper"] {
+    background-color: transparent;
+    background-image: none;
+  }
+
+  html.electron [data-slot="sidebar-wrapper"] [data-slot="sidebar-inner"] {
+    background-color: color-mix(in srgb, var(--page-shell-chrome) 42%, transparent);
+    background-image: none;
+  }
+}
+
+[data-slot="sidebar-inset"] > :not([data-vanilla-dither-backdrop]),
+[data-dither-backdrop-host] > :not([data-vanilla-dither-backdrop]) {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-dither-backdrop="on"]:not(
+    :has([data-chat-draft-hero="true"], [data-dither-backdrop-surface="true"])
+  )
+  [data-vanilla-dither-backdrop] {
+  opacity: 0;
+}
+
+html[data-dither-backdrop="on"]:has([data-dither-backdrop-surface="true"]) {
+  [data-dither-backdrop-surface="true"],
+  [data-dither-backdrop-surface="true"] [data-slot="standalone-page"] {
+    background-color: transparent;
+    background-image: none;
+  }
+}
+
+html[data-dither-backdrop="on"]:has([data-chat-draft-hero="true"]) {
+  [data-chat-layout],
+  [data-chat-column],
+  [data-workspace-area="conversation"],
+  [data-chat-canvas] {
+    background-color: transparent;
+    background-image: none;
+  }
+
+  [data-chat-header],
+  [data-slot="composer-context-strip"] {
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  [data-chat-composer-surface="true"],
+  [data-slot="card"],
+  .bg-card {
+    background-color: color-mix(in srgb, var(--card) 72%, transparent);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  }
+
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    [data-chat-composer-surface="true"],
+    [data-slot="card"],
+    .bg-card {
+      background-color: var(--card);
+    }
+  }
+}
+
+[data-slot="switch"].t-toggle {
+  --toggle-dur: 350ms;
+  --toggle-travel: 18px;
+  --toggle-ov1: 1px;
+  --toggle-ov2: 0px;
+  --toggle-track: 300ms;
+  --toggle-ease: cubic-bezier(0.34, 1.35, 0.64, 1);
+  transition: background var(--toggle-track) var(--toggle-ease);
+}
+
+.t-toggle-thumb {
+  translate: 0 0;
+  will-change: translate;
+}
+
+.t-toggle:not([data-mixed])[data-checked] .t-toggle-thumb {
+  translate: var(--toggle-travel) 0;
+}
+
+.t-toggle:not([data-mixed]).is-init[data-checked] .t-toggle-thumb {
+  animation: t-toggle-on var(--toggle-dur) var(--toggle-ease) both;
+}
+
+.t-toggle:not([data-mixed]).is-init[data-unchecked] .t-toggle-thumb {
+  animation: t-toggle-off var(--toggle-dur) var(--toggle-ease) both;
+}
+
+@keyframes t-toggle-on {
+  0% {
+    translate: 0 0;
+  }
+
+  55% {
+    translate: calc(var(--toggle-travel) + var(--toggle-ov1)) 0;
+  }
+
+  80% {
+    translate: calc(var(--toggle-travel) - var(--toggle-ov2)) 0;
+  }
+
+  100% {
+    translate: var(--toggle-travel) 0;
+  }
+}
+
+@keyframes t-toggle-off {
+  0% {
+    translate: var(--toggle-travel) 0;
+  }
+
+  55% {
+    translate: calc(0px - var(--toggle-ov1)) 0;
+  }
+
+  80% {
+    translate: var(--toggle-ov2) 0;
+  }
+
+  100% {
+    translate: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-toggle-thumb {
+    animation: none !important;
+  }
 }

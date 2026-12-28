@@ -82,7 +82,7 @@ export interface SkippedMachine {
 
 // Desktop servers without the desktop control fd (older apps, WSL backends: wsl.exe cannot pass
 // fds) cannot be updated from here, and their desktop app is not necessarily the stale part.
-const UPDATE_ON_THAT_MACHINE = msg("update T3 Code on that machine");
+const UPDATE_ON_THAT_MACHINE = msg("update it0base on that machine");
 
 /** The registry can know a release this app's own check has not found yet. Only a newer release on
  * the app's track raises the version servers move to. */
@@ -431,21 +431,6 @@ export function collectChannelSwitchTargets(
     targets.push(target(move.selfUpdate, release.version));
   }
   return { targets, skipped };
-}
-
-/** A remote host on the other track that a switch can still move, for retrying a partial switch. */
-export function awaitsTrackSwitch(
-  machine: Pick<UpdateEverythingMachine, "serverConfig" | "hostedByThisApp">,
-  channel: DesktopUpdateChannel,
-  m: M,
-): boolean {
-  const config = machine.serverConfig;
-  return (
-    !machine.hostedByThisApp &&
-    config !== null &&
-    !isOnTrack(config.environment.serverVersion, channel) &&
-    !("skip" in trackSwitchMove(config, false, m))
-  );
 }
 
 function isOnTrack(version: string, channel: DesktopUpdateChannel): boolean {

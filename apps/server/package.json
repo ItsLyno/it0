@@ -1,10 +1,10 @@
 {
   "name": "t3",
-  "version": "0.1.18",
+  "version": "0.0.1",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/pingdotgg/t3code",
+    "url": "https://github.com/ItsLyno/it0",
     "directory": "apps/server"
   },
   "bin": {

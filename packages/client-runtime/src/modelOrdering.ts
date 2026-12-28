@@ -84,3 +84,37 @@ export function sortProviderModelItems<T extends ProviderModelItem>(
 
   return Arr.sort(items, Order.combineAll(orders));
 }
+
+const MODEL_VERSION = /(?<![\w.])\d+(?:\.\d+)*(?![\w.])/g;
+
+function readModelVersion(name: string) {
+  const [version, ...others] = name.match(MODEL_VERSION) ?? [];
+  if (version === undefined || others.length > 0) return null;
+  return { family: name.replace(version, "#"), parts: version.split(".").map(Number) };
+}
+
+const byVersion = Order.Array(Order.Number);
+
+/** Keys of models whose name differs from a newer one, on the same backend, only by its version. */
+export function supersededModelKeys(
+  models: ReadonlyArray<
+    ProviderModelItem & { readonly name: string; readonly subProvider?: string | undefined }
+  >,
+): ReadonlySet<string> {
+  const versioned = models.flatMap((model) => {
+    const version = readModelVersion(model.name);
+    if (!version) return [];
+    const family = JSON.stringify([model.instanceId, model.subProvider, version.family]);
+    return [{ key: providerModelKey(model.instanceId, model.slug), family, parts: version.parts }];
+  });
+  const newestByFamily = new Map<string, ReadonlyArray<number>>();
+  for (const { family, parts } of versioned) {
+    const newest = newestByFamily.get(family);
+    if (!newest || byVersion(parts, newest) > 0) newestByFamily.set(family, parts);
+  }
+  return new Set(
+    versioned
+      .filter(({ family, parts }) => byVersion(parts, newestByFamily.get(family)!) < 0)
+      .map(({ key }) => key),
+  );
+}

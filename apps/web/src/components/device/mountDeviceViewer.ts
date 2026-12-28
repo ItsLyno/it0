@@ -3,7 +3,6 @@ import { observeResize } from "../../lib/observeResize";
 import { bindPhoneTrackpad } from "./phoneTrackpad";
 
 type PhoneInteraction = ReturnType<typeof createPhoneInteraction>;
-type TrackpadPinch = NonNullable<Parameters<typeof bindPhoneTrackpad>[2]>;
 
 interface MountableViewer {
   readonly resize: (width: number, height: number, pixelRatio: number) => void;
@@ -18,17 +17,10 @@ interface MountableViewer {
   readonly dispose: () => void;
 }
 
-export interface DeviceViewerReady {
-  /** Draws the latest decoded frame; registered as the stream's frame listener. */
-  readonly frame: () => void;
-  readonly pinch?: TrackpadPinch;
-  readonly dispose?: () => void;
-}
-
 /**
  * Mounts a lazily loaded 3D device viewer on a canvas and returns its teardown, for use from
  * the canvas ref callback. Owns host resizing, input cancellation, trackpad gestures, and
- * disposal shared by every viewport.
+ * disposal.
  */
 export function mountDeviceViewer<V extends MountableViewer>(
   canvas: HTMLCanvasElement,
@@ -39,22 +31,17 @@ export function mountDeviceViewer<V extends MountableViewer>(
     readonly touch: (phase: "begin" | "move" | "end", point: { x: number; y: number }) => void;
     readonly viewerRef: { current: V | null };
     readonly interactionRef: { current: PhoneInteraction | null };
-    readonly onInputCancel: (cancel: (() => void) | null) => void;
     readonly onResetReady: (reset: (() => void) | null) => void;
     readonly onFrameListener: (listener: (() => void) | null) => void;
     readonly onUnavailable: () => void;
-    readonly cancelInput?: (viewer: V) => void;
-    readonly ready: (context: {
-      readonly viewer: V;
-      readonly cancelTrackpad: () => void;
-    }) => DeviceViewerReady;
+    /** Returns the callback that draws the latest decoded frame. */
+    readonly ready: (viewer: V) => () => void;
   },
 ) {
   const { viewerRef, interactionRef } = options;
   let disposed = false;
   let trackpad: ReturnType<typeof bindPhoneTrackpad> | null = null;
   let stopTrackpadEnd: (() => void) | undefined;
-  let mounted: DeviceViewerReady | null = null;
   // The viewer's own window: a thread pop-out can be on a display with another scale.
   const view = host.ownerDocument.defaultView ?? window;
   const resize = () => {
@@ -65,9 +52,7 @@ export function mountDeviceViewer<V extends MountableViewer>(
   const blur = () => {
     interactionRef.current?.end();
     trackpad?.cancel();
-    if (viewerRef.current) options.cancelInput?.(viewerRef.current);
   };
-  options.onInputCancel(blur);
   view.addEventListener("blur", blur);
   void options
     .load()
@@ -85,10 +70,10 @@ export function mountDeviceViewer<V extends MountableViewer>(
       });
       interactionRef.current = interaction;
       resize();
-      mounted = options.ready({ viewer, cancelTrackpad: () => trackpad?.cancel() });
-      options.onFrameListener(mounted.frame);
-      mounted.frame();
-      trackpad = bindPhoneTrackpad(canvas, interaction, mounted.pinch);
+      const frame = options.ready(viewer);
+      options.onFrameListener(frame);
+      frame();
+      trackpad = bindPhoneTrackpad(canvas, interaction);
       stopTrackpadEnd = window.desktopBridge?.onTrackpadScrollEnd(() => trackpad?.endOrbit());
     })
     .catch(() => {
@@ -98,10 +83,8 @@ export function mountDeviceViewer<V extends MountableViewer>(
     disposed = true;
     stopTrackpadEnd?.();
     trackpad?.dispose();
-    mounted?.dispose?.();
     interactionRef.current?.end();
     interactionRef.current = null;
-    options.onInputCancel(null);
     options.onResetReady(null);
     options.onFrameListener(null);
     stopObserving();

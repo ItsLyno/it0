@@ -5,6 +5,7 @@ import {
   type StyleCoords,
   type VideoFilmstrip,
   type VideoVersionMeta,
+  type VideoWord,
 } from "@t3tools/contracts/video";
 
 export type FilmstripTile = {
@@ -69,9 +70,31 @@ export function roughChoices(
   return sinceFinal.filter(({ story, version }) => newest.get(story?.hookLine) === version);
 }
 
-export function videoFinishRequest(version: number): string {
+export function videoFinishRequest(version: number, style: string | null = null): string {
+  const look =
+    style === null
+      ? "Choose the style from video_list_styles that fits this story and say why."
+      : `Pass style: "${style}" to video_write_version; read it first with video_read_style and follow its rules.`;
   // oxlint-disable-next-line t3code/no-untranslated-copy -- a request the agent reads
-  return `Build the final video from the rough cut v${version}: stage final, baseVersion ${version}. Keep its opening, words and order; add scenes that show what the key phrases mean, titles, b-roll where the footage fits, and style.`;
+  return `Build the final video from the rough cut v${version}: stage final, baseVersion ${version}. Keep its story, opening and order; change its words only to finish a thought it breaks off. Add scenes that show what the key phrases mean, titles and b-roll where the footage fits. ${look}`;
+}
+
+export function videoRestyleRequest(version: number, style: string): string {
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- a request the agent reads
+  return `Make v${version + 1} from v${version} with style: "${style}" in video_write_version; read it first with video_read_style and follow its rules. Keep the story, the words and what the graphics say; redraw the scenes in this style.`;
+}
+
+export function withVideoStyle(prompt: string, style: string): string {
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- a request the agent reads
+  return `${prompt}\n\nVideo style: ${style} (video_read_style)`;
+}
+
+export function videoLearnRequest(
+  source: { readonly url: string } | { readonly fileName: string },
+): string {
+  const reference = "url" in source ? source.url : `media/copy-this/${source.fileName}`;
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- a request the agent reads
+  return `Learn the style of this video and save it to my styles: ${reference}\nStart with video_guide, "Learn a style". Take layout, type, colour, materials and motion; leave its people, logos and words.`;
 }
 
 export function videoStyleRequest(input: {
@@ -82,4 +105,39 @@ export function videoStyleRequest(input: {
   const effects = input.coords.effects.toFixed(2);
   // oxlint-disable-next-line t3code/no-untranslated-copy -- a request the agent reads
   return `Make v${input.version + 1} from v${input.version} in the "${styleLabel(input.coords)}" style: styleCoords pace ${pace} (0 calmer, 1 faster), effects ${effects} (0 fewer, 1 more). Keep the story and the words; change the cut and the look to match.`;
+}
+
+type CaptionPhrase = {
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly text: string;
+  readonly words: ReadonlyArray<VideoWord>;
+};
+
+export function groupCaptionWords(words: ReadonlyArray<VideoWord>): ReadonlyArray<CaptionPhrase> {
+  const phrases: CaptionPhrase[] = [];
+  let bucket: VideoWord[] = [];
+  const flush = () => {
+    const first = bucket[0];
+    const last = bucket.at(-1);
+    if (!first || !last) return;
+    phrases.push({
+      startMs: first.startMs,
+      endMs: last.endMs,
+      words: bucket,
+      text: bucket.map((w) => w.text).join(" "),
+    });
+    bucket = [];
+  };
+
+  for (const word of words) {
+    const prev = bucket.at(-1);
+    const gap = prev ? word.startMs - prev.endMs : 0;
+    if (bucket.length >= 6 || gap > 600 || (prev && /[.!?…]$/u.test(prev.text))) {
+      flush();
+    }
+    bucket.push(word);
+  }
+  flush();
+  return phrases;
 }

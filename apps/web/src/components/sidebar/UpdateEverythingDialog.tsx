@@ -51,7 +51,6 @@ interface UpdateEverythingDialogProps {
   readonly rows: ReadonlyArray<UpdateEverythingRow>;
   readonly restarts: ReadonlyArray<RestartingMachine>;
   readonly onConfirm: () => void;
-  /** Overrides the "Update N machines?" title, for an update-track switch. */
   readonly title?: string;
   readonly confirmLabel?: string;
   readonly notes?: ReadonlyArray<string>;
@@ -170,7 +169,7 @@ function UpdateEverythingDialogContent({
               </T>
             ) : (
               <>
-                T3 Code <span className="font-mono text-xs">{version}</span>
+                it0base <span className="font-mono text-xs">{version}</span>
               </>
             )}
             {version !== null && providerCount > 0 ? " · " : null}
@@ -210,7 +209,7 @@ function UpdateEverythingDialogContent({
                   <span role="columnheader">
                     <T>Machine</T>
                   </span>
-                  <span role="columnheader">T3 Code</span>
+                  <span role="columnheader">it0base</span>
                   <span role="columnheader">
                     <T>Providers</T>
                   </span>

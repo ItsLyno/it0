@@ -108,53 +108,57 @@ function project(id: string): Project {
   };
 }
 
-describe("sidebar header new thread", () => {
+describe("sidebar header new video", () => {
   it.each([
-    { mode: "normal", count: 2, shift: false, picker: true },
-    { mode: "boring", count: 1, shift: false, picker: false },
-  ] as const)("$mode sidebar, $count projects, shift=$shift: picker=$picker", async (scenario) => {
-    using stack = new DisposableStack();
-    const previousSettings = getClientSettings();
-    stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({
-      ...DEFAULT_CLIENT_SETTINGS,
-      boringSidebarEnabled: scenario.mode === "boring",
-    });
-    const projects = [project("active"), project("idle")].slice(0, scenario.count);
-    const currentProjectRef = {
-      environmentId: projects[0]!.environmentId,
-      projectId: projects[0]!.id,
-    };
-    const startThread = vi.fn().mockResolvedValue(null);
-    vi.mocked(useProjects).mockReturnValue(projects);
-    vi.mocked(useHandleNewThread).mockReturnValue({
-      activeDraftThread: null,
-      activeThread: null,
-      defaultProjectRef: currentProjectRef,
-      defaultProjectFallbackReady: true,
-      handleNewThread: startThread,
-      routeDraftId: null,
-      routeThreadRef: null,
-    });
-    vi.mocked(openCommandPalette).mockClear();
-    await using screen = await render(
-      <SidebarProvider>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-      </SidebarProvider>,
-    );
+    { mode: "normal", count: 2, viewing: false, shift: false, picker: true },
+    { mode: "normal", count: 2, viewing: true, shift: false, picker: false },
+    { mode: "boring", count: 1, viewing: false, shift: false, picker: false },
+  ] as const)(
+    "$mode sidebar, $count projects, viewing=$viewing, shift=$shift: picker=$picker",
+    async (scenario) => {
+      using stack = new DisposableStack();
+      const previousSettings = getClientSettings();
+      stack.defer(() => __setClientSettingsForTests(previousSettings));
+      __setClientSettingsForTests({
+        ...DEFAULT_CLIENT_SETTINGS,
+        boringSidebarEnabled: scenario.mode === "boring",
+      });
+      const projects = [project("active"), project("idle")].slice(0, scenario.count);
+      const currentProjectRef = {
+        environmentId: projects[0]!.environmentId,
+        projectId: projects[0]!.id,
+      };
+      const startThread = vi.fn().mockResolvedValue(null);
+      vi.mocked(useProjects).mockReturnValue(projects);
+      vi.mocked(useHandleNewThread).mockReturnValue({
+        activeDraftThread: null,
+        activeThread: scenario.viewing ? threadShell(projects[0]!.id, 0) : null,
+        defaultProjectRef: currentProjectRef,
+        defaultProjectFallbackReady: true,
+        handleNewThread: startThread,
+        routeDraftId: null,
+        routeThreadRef: null,
+      });
+      vi.mocked(openCommandPalette).mockClear();
+      await using screen = await render(
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>,
+      );
 
-    await userEvent.click(screen.getByRole("button", { name: "New thread", exact: true }), {
-      modifiers: scenario.shift ? ["Shift"] : [],
-    });
+      await userEvent.click(screen.getByRole("button", { name: "New video", exact: true }), {
+        modifiers: scenario.shift ? ["Shift"] : [],
+      });
 
-    if (scenario.picker) {
-      expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "new-thread-in" });
-      expect(startThread).not.toHaveBeenCalled();
-    } else {
-      expect(openCommandPalette).not.toHaveBeenCalled();
-      expect(startThread).toHaveBeenCalledExactlyOnceWith(currentProjectRef);
-    }
-  });
+      if (scenario.picker) {
+        expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "new-thread-in" });
+        expect(startThread).not.toHaveBeenCalled();
+      } else {
+        expect(openCommandPalette).not.toHaveBeenCalled();
+        expect(startThread).toHaveBeenCalledExactlyOnceWith(currentProjectRef);
+      }
+    },
+  );
 });
 
 it("hides and restores an environment's threads and drafts from the project picker", async () => {
@@ -924,8 +928,59 @@ describe("sidebar thread click", () => {
   });
 });
 
+describe("sidebar settled visibility", () => {
+  it("lists settled threads only while the filter menu shows them", async () => {
+    using _shelf = settledShelf("hidden");
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const activeProject = project("active");
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      threadShell(activeProject.id, 0),
+      makeThreadFixture({
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+        id: ThreadId.make("settled-thread"),
+        title: "Settled thread",
+        settledOverride: "settled",
+        settledAt: "2026-01-01T00:00:00.000Z",
+      }),
+    ]);
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const settledThread = screen.getByText("Settled thread");
+    const settledHeader = screen.getByTestId("sidebar-settled-shelf-toggle");
+    await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
+    await expect.element(settledThread).not.toBeInTheDocument();
+    await expect.element(settledHeader).not.toBeInTheDocument();
+
+    await screen.getByRole("combobox", { name: "Projects", exact: true }).click();
+    const showSettled = page.getByRole("checkbox", { name: "Show settled" });
+    await showSettled.click();
+    await expect.element(settledThread).toBeInTheDocument();
+    await expect.element(settledHeader).toBeInTheDocument();
+
+    await showSettled.click();
+    await expect.element(settledThread).not.toBeInTheDocument();
+    await expect.element(settledHeader).not.toBeInTheDocument();
+  });
+});
+
+function settledShelf(state: "shown" | "hidden") {
+  const key = "t3code:sidebar:settled-shown";
+  localStorage.setItem(key, String(state === "shown"));
+  return { [Symbol.dispose]: () => localStorage.removeItem(key) };
+}
+
 describe("sidebar settled pagination", () => {
   it("retries a failed page without revealing another one", async () => {
+    using _shown = settledShelf("shown");
     // Threads below `loaded` are listed; a page past them fails while `failing` is set.
     let loaded = 0;
     let failing = false;
@@ -965,10 +1020,6 @@ describe("sidebar settled pagination", () => {
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
-    const shelf = screen.container.querySelector<HTMLElement>(
-      '[data-sidebar-row="shelf:settled"]',
-    )!;
-    if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
     const settledRows = () =>
       screen.container.querySelectorAll(
         '[data-sidebar-parent="shelf:settled"][data-sidebar-row]:not([data-sidebar-row="settled:more"])',
@@ -993,6 +1044,7 @@ describe("sidebar settled pagination", () => {
 
   // regression: #55393 one offline environment's failed page blocked revealing rows other environments already loaded
   it("reveals loaded rows while another environment's page has failed", async () => {
+    using _shown = settledShelf("shown");
     const originalShelf = vi.mocked(shelfHooks.useOlderSettledShelf).getMockImplementation()!;
     using _shelf = vi.spyOn(shelfHooks, "useOlderSettledShelf").mockImplementation((input) => ({
       ...originalShelf(input),
@@ -1021,10 +1073,6 @@ describe("sidebar settled pagination", () => {
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
-    const shelf = screen.container.querySelector<HTMLElement>(
-      '[data-sidebar-row="shelf:settled"]',
-    )!;
-    if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
     const settledRows = () =>
       screen.container.querySelectorAll(
         '[data-sidebar-parent="shelf:settled"][data-sidebar-row]:not([data-sidebar-row="settled:more"])',
@@ -1043,6 +1091,7 @@ describe("sidebar settled pagination", () => {
 describe("sidebar settled placement", () => {
   // regression: #57384 a settled thread showed in Active while its environment's config was missing
   it("keeps a settled thread in Settled while its environment's config has not loaded", async () => {
+    using _shown = settledShelf("shown");
     const activeProject = project("active");
     vi.mocked(useProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue([
@@ -1061,10 +1110,6 @@ describe("sidebar settled placement", () => {
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </SidebarProvider>,
     );
-    const shelf = () =>
-      screen.container.querySelector<HTMLElement>('[data-sidebar-row="shelf:settled"]');
-    await expect.poll(shelf).not.toBeNull();
-    if (shelf()!.getAttribute("aria-expanded") === "false") await act(() => shelf()!.click());
 
     await expect
       .poll(
@@ -1078,6 +1123,7 @@ describe("sidebar settled placement", () => {
 
   // regression: #61399 Settled rows drew the project icon after the layout hid it
   it("hides the project icon on a settled row when the layout hides it", async () => {
+    using _shown = settledShelf("shown");
     const previousSettings = getClientSettings();
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
@@ -1103,10 +1149,6 @@ describe("sidebar settled placement", () => {
     await using _restore = {
       [Symbol.asyncDispose]: async () => __setClientSettingsForTests(previousSettings),
     };
-    const shelf = () =>
-      screen.container.querySelector<HTMLElement>('[data-sidebar-row="shelf:settled"]');
-    await expect.poll(shelf).not.toBeNull();
-    if (shelf()!.getAttribute("aria-expanded") === "false") await act(() => shelf()!.click());
     const settledRow = () =>
       screen.container.querySelector<HTMLElement>(
         '[data-sidebar-parent="shelf:settled"][data-sidebar-row]:not([data-sidebar-row="settled:more"])',

@@ -176,9 +176,10 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     useRightPanelStore.getState().open(activeThreadRef, "files");
   };
   const addFilesSurfaceStable = useStableCallback(addFilesSurface);
-  const addVideoSurface = () => {
-    if (!activeThreadRef || !activeProject) return;
-    useRightPanelStore.getState().open(activeThreadRef, "video");
+  const addVideoSurface = (target?: ScopedThreadRef) => {
+    if (!activeThreadRef) return;
+    if (target === undefined && !activeProject) return;
+    useRightPanelStore.getState().openVideo(activeThreadRef, target);
   };
   const addVideoSurfaceStable = useStableCallback(addVideoSurface);
   const addPullRequestsSurface = () => {

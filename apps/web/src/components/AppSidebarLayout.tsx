@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 import {
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
@@ -23,7 +24,6 @@ import {
   isRichTextBoldShortcut,
   isSidebarToggleShortcut,
   resolveShortcutCommand,
-  shortcutLabelForCommand,
 } from "../keybindings";
 import { isEditableFocused } from "../lib/editableFocus";
 import { isPreviewFocused } from "../lib/previewFocus";
@@ -31,15 +31,17 @@ import { isTerminalFocused } from "../lib/terminalFocus";
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
-import { cn, isMacPlatform } from "../lib/utils";
+import { isMacPlatform } from "../lib/utils";
 import { readPagePanelRef } from "../state/pagePanel";
 import { primaryServerKeybindingsAtom } from "../state/server";
-import { useClientSettings, useEnvironmentIdentificationMode } from "../hooks/useSettings";
+import { useClientSettings } from "../hooks/useSettings";
 import {
   PanelAnimationSuppressionProvider,
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
+import { AppTabBar } from "./AppTabBar";
+import { AppTopBarSlotProvider } from "./AppTopBarSlot";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
@@ -47,7 +49,6 @@ import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
-import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
   clampThreadSidebarWidth,
   resolveInitialThreadSidebarWidth,
@@ -56,19 +57,10 @@ import {
   THREAD_MAIN_CONTENT_MIN_WIDTH,
   THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
 } from "./threadSidebarWidth";
-import {
-  Sidebar,
-  SidebarProvider,
-  SidebarRail,
-  SidebarTrigger,
-  useMobileSidebarSheetMounted,
-  useSidebar,
-  useSidebarVisibility,
-} from "./ui/sidebar";
+import { Sidebar, SidebarProvider, SidebarRail, useSidebar } from "./ui/sidebar";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
-import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
 
@@ -322,25 +314,39 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   };
 }
 
+function SidebarEditorRouteSync({ isEditorRoute }: { readonly isEditorRoute: boolean }) {
+  const { open, setOpen } = useSidebar();
+  const routeStateRef = useRef<{ wasEditorRoute: boolean; restoreOpen: boolean | null }>({
+    wasEditorRoute: false,
+    restoreOpen: null,
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- auto-collapses the thread sidebar when entering the video editor route and restores it when returning home
+  useEffect(() => {
+    const routeState = routeStateRef.current;
+    if (isEditorRoute && !routeState.wasEditorRoute) {
+      routeState.wasEditorRoute = true;
+      routeState.restoreOpen = open;
+      if (open) setOpen(false);
+    } else if (!isEditorRoute && routeState.wasEditorRoute) {
+      const shouldRestore = routeState.restoreOpen;
+      routeState.wasEditorRoute = false;
+      routeState.restoreOpen = null;
+      if (shouldRestore) setOpen(true);
+    }
+  }, [isEditorRoute, open, setOpen]);
+
+  return null;
+}
+
 function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
-  const gt = useGT();
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
-  // Wrapped fills the window under the dialogs, where this control would sit on top of it.
-  const wrappedOpen = useLocation({ select: (location) => location.pathname === "/wrapped" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const { toggleSidebar } = useSidebar();
-  const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
-  const isSidebarVisible = useSidebarVisibility();
-  const environmentIdentificationMode = useEnvironmentIdentificationMode();
-  const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
-  const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
-    context: { usagePageOpen },
-  });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener that toggles the sidebar on its shortcut
   useEffect(() => {
-    // A hidden sidebar would still save the toggle, so the shortcut does nothing without one.
     if (!showSidebar) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -355,8 +361,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         event.target instanceof HTMLElement &&
         event.target.closest('[data-composer-rich-text="true"]')
       ) {
-        // The rich-text composer claims Mod+B only to bold selected text;
-        // the toggle stays available everywhere else.
         return;
       }
       if (
@@ -386,44 +390,12 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
     };
   }, [keybindings, router, showSidebar, toggleSidebar, usagePageOpen]);
 
-  // The control lives as long as the shell, so it carries the shell's commands. Created
-  // once so re-renders never re-register them.
   const [appShellCommandsRef] = useState(
     () => (node: HTMLDivElement | null) =>
       node === null ? undefined : registerAppShellCommands(router, node),
   );
 
-  return (
-    <div
-      ref={appShellCommandsRef}
-      className={cn(
-        "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 flex h-[var(--workspace-topbar-height)] items-center",
-        (mobileSidebarSheetMounted || wrappedOpen) && "hidden",
-      )}
-      data-sidebar-control=""
-    >
-      {showSidebar ? (
-        <SharedTooltipTrigger
-          render={
-            <SidebarTrigger
-              variant={isSidebarVisible && stageBackdropVariant ? "media-navigation" : "ghost"}
-              className={cn(
-                "pointer-events-auto",
-                isSidebarVisible && stageBackdropVariant && "relative top-auto translate-y-0",
-              )}
-              aria-label={gt`Toggle main sidebar`}
-            />
-          }
-          label={
-            shortcutLabel
-              ? gt`Toggle main sidebar (${{ shortcut: shortcutLabel }})`
-              : gt`Toggle main sidebar`
-          }
-          side="bottom"
-        />
-      ) : null}
-    </div>
-  );
+  return <div ref={appShellCommandsRef} className="hidden" data-sidebar-control="" />;
 }
 
 export function AppSidebarLayout({
@@ -442,7 +414,9 @@ export function AppSidebarLayout({
     usePanelAnimationSettings();
   // The rendered route, not the location: a navigation moves the location one commit before
   // its route renders, and suppressing from there rendered the outgoing thread once more.
-  const renderedPathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? "" });
+  const matches = useMatches();
+  const renderedPathname = matches.at(-1)?.pathname ?? "";
+  const isServerThreadRoute = resolveThreadRouteRef(matches.at(-1)?.params ?? {}) !== null;
   const panelAnimationsSuppressed = usePanelNavigationSuppression(
     renderedPathname,
     panelAnimationsActive,
@@ -484,46 +458,54 @@ export function AppSidebarLayout({
 
   return (
     <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
-      <SidebarProvider
-        className="h-dvh! min-h-0!"
-        data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
-        data-window-fullscreen={isWindowFullscreen ? "" : undefined}
-        storageKey="chat_thread_sidebar_open"
-        style={sidebarProviderStyle}
-      >
-        {showSidebar ? (
-          <>
-            <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
-            <Sidebar
-              side="left"
-              collapsible="offcanvas"
-              data-app-sidebar=""
-              {...sidebarArea}
-              role="navigation"
-              aria-label={threadsLabel}
-              resizable={{
-                collapseOnResize: true,
-                maxWidth: sidebarMaximumWidth,
-                minWidth: sidebarMinimumWidth,
-                shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
-                  nextWidth <= currentWidth ||
-                  wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
-                storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
-                onResize: setSidebarWidth,
-              }}
-              style={windowControlsInsetStyle}
-            >
-              {threadSidebar}
-              <SidebarRail onDoubleClick={resetSidebarWidth} />
-            </Sidebar>
-          </>
-        ) : null}
-        {children}
-        <BackgroundThreadAnnouncer />
-        <RecentThreadSwitcher />
-        <SidebarControl showSidebar={showSidebar} />
-        {isElectron ? <HistorySwipeNavigation /> : null}
-      </SidebarProvider>
+      <AppTopBarSlotProvider>
+        <SidebarProvider
+          className="h-dvh! min-h-0! flex-col overflow-hidden"
+          data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
+          data-window-fullscreen={isWindowFullscreen ? "" : undefined}
+          storageKey="chat_thread_sidebar_open"
+          style={sidebarProviderStyle}
+        >
+          <AppTabBar showSidebar={showSidebar} />
+          <div className="relative flex min-h-0 flex-1 overflow-hidden">
+            {showSidebar ? (
+              <>
+                <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
+                <Sidebar
+                  side="left"
+                  variant="inset"
+                  collapsible="offcanvas"
+                  data-app-sidebar=""
+                  className="top-11! h-[calc(100dvh-2.75rem)]!"
+                  {...sidebarArea}
+                  role="navigation"
+                  aria-label={threadsLabel}
+                  resizable={{
+                    collapseOnResize: true,
+                    maxWidth: sidebarMaximumWidth,
+                    minWidth: sidebarMinimumWidth,
+                    shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
+                      nextWidth <= currentWidth ||
+                      wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
+                    storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
+                    onResize: setSidebarWidth,
+                  }}
+                  style={windowControlsInsetStyle}
+                >
+                  {threadSidebar}
+                  <SidebarRail onDoubleClick={resetSidebarWidth} />
+                </Sidebar>
+              </>
+            ) : null}
+            {children}
+          </div>
+          <BackgroundThreadAnnouncer />
+          <RecentThreadSwitcher />
+          {showSidebar ? <SidebarEditorRouteSync isEditorRoute={isServerThreadRoute} /> : null}
+          <SidebarControl showSidebar={showSidebar} />
+          {isElectron ? <HistorySwipeNavigation /> : null}
+        </SidebarProvider>
+      </AppTopBarSlotProvider>
     </PanelAnimationSuppressionProvider>
   );
 }

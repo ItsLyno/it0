@@ -29,6 +29,9 @@ type ChatRightPanelProps = Omit<
  * layouts. Resize drag width and browser preview session state live here rather
  * than in ChatView so frequent updates stay localized to the panel.
  */
+const VIDEO_PANEL_DEFAULT_WIDTH = 760;
+const VIDEO_PANEL_OPEN_DURATION_MS = 380;
+
 export function ChatRightPanel(props: ChatRightPanelProps) {
   const {
     threadRef,
@@ -41,9 +44,17 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     layoutControls,
     ...tabs
   } = props;
+  const activeSurface = tabs.surfaces.find((surface) => surface.id === tabs.activeSurfaceId);
+  const isVideoSurface = activeSurface?.kind === "video";
+  const videoOpenAnimationDurationMs = isVideoSurface
+    ? Math.max(sheetAnimationDurationMs, VIDEO_PANEL_OPEN_DURATION_MS)
+    : undefined;
   const inlineSize = usePreviewPanelInlineSize({
     container: workspaceLayoutElement,
-    widthStorageKey,
+    widthStorageKey: isVideoSurface
+      ? `${widthStorageKey ?? "t3code:preview-panel-width"}:video`
+      : widthStorageKey,
+    defaultWidth: isVideoSurface ? VIDEO_PANEL_DEFAULT_WIDTH : undefined,
   });
   const previewState = useThreadPreviewState(threadRef);
   const resolvePreviewRuntimeTabId = (tabId: string) =>
@@ -52,9 +63,11 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     return (
       <RightPanelTabs
         {...tabs}
+        threadRef={threadRef}
         mode="inline"
         maximized={maximized}
         inlineSize={inlineSize}
+        openAnimationDurationMs={videoOpenAnimationDurationMs}
         previewSessions={previewState.sessions}
         desktopByTabId={previewState.desktopByTabId}
         previewRuntimeTabId={resolvePreviewRuntimeTabId}
@@ -63,12 +76,13 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
   }
   return (
     <RightPanelSheet
-      animationDurationMs={sheetAnimationDurationMs}
+      animationDurationMs={videoOpenAnimationDurationMs ?? sheetAnimationDurationMs}
       open={tabs.open === true}
       onClose={onCloseSheet}
     >
       <RightPanelTabs
         {...tabs}
+        threadRef={threadRef}
         mode="sheet"
         inlineSize={inlineSize}
         layoutControls={layoutControls}

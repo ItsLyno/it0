@@ -33,6 +33,7 @@ interface PreviewPanelShellProps {
   /** Use a distinct key per surface to keep remembered widths independent. */
   widthStorageKey?: string;
   defaultWidth?: number;
+  openAnimationDurationMs?: number | undefined;
   onMouseDown?: MouseEventHandler<HTMLDivElement>;
   onMouseUp?: MouseEventHandler<HTMLDivElement>;
   children: ReactNode;
@@ -94,29 +95,35 @@ function PreviewPanelShellFrame(
   const lastBlurred = useRef<EventTarget | null>(null);
   const pressedToggle = useRef<HTMLElement | null>(null);
   const { width, handlers, observeRow } = props.inlineSize;
-  // Width animates only for an open or close. Any other width change disables
-  // the transition in the same commit that changes the width, so the browser
-  // never starts one; the next open or close re-enables it in its own commit,
-  // so nothing waits for a paint.
+  const openAnimationDurationMs =
+    props.openAnimationDurationMs !== undefined && props.openAnimationDurationMs > 0
+      ? props.openAnimationDurationMs
+      : undefined;
   const [widthTransition, setWidthTransition] = useState(() => ({
     open,
     width,
     maximized,
     enabled: true,
+    opening: collapsible && open,
   }));
   if (
     widthTransition.open !== open ||
     widthTransition.width !== width ||
     widthTransition.maximized !== maximized
   ) {
+    const openChanged = widthTransition.open !== open;
+    const maximizedChanged = widthTransition.maximized !== maximized;
+    const keepOpening = !openChanged && !maximizedChanged && open && widthTransition.opening;
     setWidthTransition({
       open,
       width,
       maximized,
-      enabled: widthTransition.open !== open,
+      enabled: openChanged || keepOpening,
+      opening: openChanged ? collapsible && open : keepOpening,
     });
   }
   const suppressWidthTransition = collapsible && !widthTransition.enabled;
+  const explicitOpenAnimation = collapsible && open && openAnimationDurationMs !== undefined;
   const attachHost = (host: HTMLDivElement) => {
     hostRef.current = host;
     const stopObservingRow = observeRow(host);
@@ -187,17 +194,22 @@ function PreviewPanelShellFrame(
       data-workspace-unavailable={collapsible && !open ? "true" : undefined}
       onMouseDown={props.onMouseDown}
       onMouseUp={props.onMouseUp}
+      onTransitionEnd={(event) => {
+        if (event.target !== event.currentTarget || event.propertyName !== "width") return;
+        if (widthTransition.opening) {
+          setWidthTransition((current) =>
+            current.opening ? { ...current, opening: false } : current,
+          );
+        }
+      }}
       className={cn(
         "relative flex h-full min-h-0 min-w-0 max-w-full flex-col self-stretch bg-background",
-        isInline
-          ? maximized
-            ? // Maximizing meets the sidebar border or window edge; omit the duplicate border.
-              "flex-1"
-            : "shrink-0 border-l border-border"
-          : "w-full",
+        isInline ? (maximized ? "flex-1" : "shrink-0 border-l border-border") : "w-full",
         collapsible &&
           "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
         collapsible && open && "[[data-panel-animations=true]_&]:starting:w-0!",
+        explicitOpenAnimation &&
+          "motion-safe:transition-[width] motion-safe:ease-(--ease-smooth-out) motion-safe:starting:w-0!",
         collapsible && !open && "pointer-events-none",
       )}
       style={
@@ -209,7 +221,11 @@ function PreviewPanelShellFrame(
                 : collapsible && !open
                   ? "0px"
                   : `var(${RESIZABLE_WIDTH_PROPERTY})`,
-              transitionDuration: suppressWidthTransition ? "0ms" : undefined,
+              transitionDuration: suppressWidthTransition
+                ? "0ms"
+                : explicitOpenAnimation
+                  ? `${openAnimationDurationMs}ms`
+                  : undefined,
             } as CSSProperties)
           : undefined
       }

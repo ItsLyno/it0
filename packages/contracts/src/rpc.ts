@@ -450,7 +450,6 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
-import { WrappedHistory, WrappedReadError } from "./wrapped.ts";
 import {
   StorageCleanupReport,
   DatabaseReclaimError,
@@ -525,6 +524,8 @@ import {
   VideoPreviewMedia,
   VideoProject,
   VideoProjectInput,
+  VideoStyleInput,
+  VideoStyleList,
   VideoVersionInput,
   VideoVersionView,
 } from "./video.ts";
@@ -731,7 +732,6 @@ export const WS_METHODS = {
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
-  serverGetWrappedHistory: "server.getWrappedHistory",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -754,6 +754,8 @@ export const WS_METHODS = {
   videoAddMark: "video.addMark",
   videoExport: "video.export",
   videoCancelExport: "video.cancelExport",
+  videoListStyles: "video.listStyles",
+  videoRemoveStyle: "video.removeStyle",
   accountSubscribe: "account.subscribe",
   accountStartSignIn: "account.startSignIn",
   accountCancelSignIn: "account.cancelSignIn",
@@ -1410,12 +1412,6 @@ const WsServerRefreshUsageRatesRpc = Rpc.make(WS_METHODS.serverRefreshUsageRates
   payload: Schema.Struct({}),
   success: UsagePricing,
   error: EnvironmentAuthorizationError,
-});
-
-const WsServerGetWrappedHistoryRpc = Rpc.make(WS_METHODS.serverGetWrappedHistory, {
-  payload: Schema.Struct({}),
-  success: WrappedHistory,
-  error: Schema.Union([EnvironmentAuthorizationError, WrappedReadError]),
 });
 
 const WsServerSignalProcessRpc = Rpc.make(WS_METHODS.serverSignalProcess, {
@@ -2814,6 +2810,17 @@ const WsVideoCancelExportRpc = Rpc.make(WS_METHODS.videoCancelExport, {
   error: VideoRequestError,
 });
 
+const WsVideoListStylesRpc = Rpc.make(WS_METHODS.videoListStyles, {
+  payload: Schema.Struct({}),
+  success: VideoStyleList,
+  error: VideoRequestError,
+});
+
+const WsVideoRemoveStyleRpc = Rpc.make(WS_METHODS.videoRemoveStyle, {
+  payload: VideoStyleInput,
+  error: VideoRequestError,
+});
+
 const WsAccountSubscribeRpc = Rpc.make(WS_METHODS.accountSubscribe, {
   payload: Schema.Struct({}),
   success: AccountState,
@@ -3013,7 +3020,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
-  WsServerGetWrappedHistoryRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,
@@ -3035,6 +3041,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsVideoAddMarkRpc,
   WsVideoExportRpc,
   WsVideoCancelExportRpc,
+  WsVideoListStylesRpc,
+  WsVideoRemoveStyleRpc,
   WsAccountSubscribeRpc,
   WsAccountStartSignInRpc,
   WsAccountCancelSignInRpc,

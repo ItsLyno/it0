@@ -2,7 +2,7 @@ import type { VideoMark, VideoStage, VideoVersionMeta } from "@t3tools/contracts
 import { expect, it } from "vite-plus/test";
 
 import { parseVideoMarkUrl, videoMarkUrl } from "./videoMarks.ts";
-import { filmstripTiles, roughChoices } from "./videoStage.ts";
+import { filmstripTiles, groupCaptionWords, roughChoices } from "./videoStage.ts";
 
 const base = { id: "m1", version: 2, timeMs: 3_200, note: "", spokenWord: "потом" };
 const marks: ReadonlyArray<VideoMark> = [
@@ -72,6 +72,7 @@ it("the openings on offer are the rough cuts since the last final, each at its n
     stage,
     story: { idea: "i", hookKind: "question", hookScore: 5, hookReason: "r", hookLine },
     parentVersion: null,
+    style: null,
     lookSha: "",
     designSha: "",
     styleCoords: null,
@@ -88,4 +89,16 @@ it("the openings on offer are the rough cuts since the last final, each at its n
 
   expect(roughChoices(versions).map(({ version }) => version)).toEqual([4, 5]);
   expect(roughChoices(versions.slice(0, 2))).toEqual([]);
+});
+
+it("keeps every caption word on its timing within a phrase and breaks at pauses", () => {
+  const words = [
+    { text: "Два", startMs: 100, endMs: 400 },
+    { text: "слова", startMs: 450, endMs: 850 },
+    { text: "Пауза", startMs: 1600, endMs: 1900 },
+  ];
+  expect(groupCaptionWords(words)).toMatchObject([
+    { text: "Два слова", words: words.slice(0, 2), startMs: 100, endMs: 850 },
+    { text: "Пауза", words: words.slice(2), startMs: 1600, endMs: 1900 },
+  ]);
 });

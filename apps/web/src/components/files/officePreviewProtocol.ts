@@ -1,10 +1,20 @@
 import type { PreviewPassword, PreviewUnlock } from "./previewUnlock";
-import type { OfficePreviewKind } from "@t3tools/shared/filePreview";
+import { officePreviewKind, type OfficePreviewKind } from "@t3tools/shared/filePreview";
 import type { PreviewFailure } from "./previewFailure";
 
 export const OFFICE_PREVIEW_MAX_BYTES = 50 * 1024 * 1024;
 
-export function officePreviewDownloadLimit(kind: OfficePreviewKind): number {
+export type DocumentPreviewKind = Exclude<OfficePreviewKind, "docx" | "xlsx" | "pptx">;
+
+export function documentPreviewKind(file: {
+  readonly name: string;
+  readonly mimeType?: string;
+}): DocumentPreviewKind | null {
+  const kind = officePreviewKind(file);
+  return kind === "docx" || kind === "xlsx" || kind === "pptx" ? null : kind;
+}
+
+export function officePreviewDownloadLimit(kind: DocumentPreviewKind): number {
   return kind === "ipynb" || kind === "rtf" ? 8 * 1024 * 1024 : OFFICE_PREVIEW_MAX_BYTES;
 }
 
@@ -16,20 +26,10 @@ export interface OfficeFileSource {
   readonly onLoadAnyway: () => void;
   readonly onLoad?: () => void;
 }
-export const OFFICE_PREVIEW_MAX_ROWS = 250_000;
-export const OFFICE_PREVIEW_MAX_COLUMNS = 1024;
-
-/** Workbook settings used by the preview worker. */
-export type WorkbookView = {
-  /** The default cell style's widest digit, in CSS pixels. */
-  readonly digitWidth: number;
-  /** The theme's heading and body fonts, which chart text names as `+mj-lt` and `+mn-lt`. */
-  readonly themeFonts: { readonly major: string; readonly minor: string };
-};
 
 export type OfficeWorkerRequest =
   | PreviewUnlock
-  | { readonly type: "open"; readonly kind: OfficePreviewKind; readonly bytes: ArrayBuffer }
+  | { readonly type: "open"; readonly kind: DocumentPreviewKind; readonly bytes: ArrayBuffer }
   | { readonly type: "epub-page"; readonly index: number }
   | { readonly type: "sheet-page"; readonly sheet: number; readonly index: number }
   | { readonly type: "sheet-copy"; readonly sheet: number };
@@ -84,13 +84,6 @@ export type OfficeWorkerResult =
     }
   | { readonly type: "notebook"; readonly language: string; readonly cells: NotebookCell[] }
   | ({ readonly type: "error" } & PreviewFailure)
-  | {
-      readonly type: "docx" | "xlsx" | "pptx";
-      readonly bytes: ArrayBuffer;
-      readonly truncated: boolean;
-      /** For a workbook; undefined for other files. */
-      readonly view: WorkbookView | undefined;
-    }
   | {
       readonly type: "ods";
       readonly sheets: {

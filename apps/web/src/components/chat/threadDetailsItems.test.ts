@@ -9,87 +9,55 @@ import {
 } from "./threadDetailsItems";
 
 describe("thread details items", () => {
-  it.each([
-    {
-      legacy: true,
-      items: { usage: false },
+  it("resolves Usage, Context and Machine load as visible by default and respects overrides", () => {
+    const defaults = resolveThreadDetailsVisibility({
+      threadDetailsItems: {},
+      threadDetailsUsageEnabled: false,
+    });
+    expect(defaults).toEqual({
+      usage: true,
+      context: true,
+      machineLoad: true,
+    });
+
+    const overridden = resolveThreadDetailsVisibility({
+      threadDetailsItems: { usage: false, retired: false },
+      threadDetailsUsageEnabled: false,
+    });
+    expect(overridden).toEqual({
       usage: false,
       context: true,
-      repositories: true,
-    },
-    {
-      legacy: false,
-      items: { usage: true, retired: false, gitActions: false },
-      usage: true,
-      context: false,
-      repositories: false,
-    },
-  ])("resolves Usage and Context from overrides and the retired Labs flag: %o", (row) => {
-    const visibility = resolveThreadDetailsVisibility({
-      threadDetailsItems: row.items,
-      threadDetailsUsageEnabled: row.legacy,
+      machineLoad: true,
     });
-    expect(visibility.usage).toBe(row.usage);
-    expect(visibility.context).toBe(row.context);
-    expect(visibility.servers).toBe(true);
-    expect(visibility.gitActions).toBe(false);
-    expect(visibility.branch).toBe(true);
-    expect(visibility.changes).toBe(true);
-    expect(visibility.repositories).toBe(row.repositories);
   });
 
-  it.each([{}, { gitActions: false }, { gitActions: true, repositories: false }])(
-    "keeps Repositories where it was when Git actions changes: %o",
-    (items) => {
-      const settings = { threadDetailsItems: items, threadDetailsUsageEnabled: false };
-      const before = resolveThreadDetailsVisibility(settings);
-      const gitActions = THREAD_DETAILS_ITEMS.find((item) => item.id === "gitActions")!;
-      const after = resolveThreadDetailsVisibility({
-        ...settings,
-        threadDetailsItems: setThreadDetailsItem(settings, gitActions, !before.gitActions),
-      });
-      expect(after.gitActions).toBe(!before.gitActions);
-      expect(after.repositories).toBe(before.repositories);
-    },
-  );
+  it("toggles an item and drops overrides that match the default", () => {
+    const settings = { threadDetailsItems: {}, threadDetailsUsageEnabled: false };
+    const usage = THREAD_DETAILS_ITEMS.find((item) => item.id === "usage")!;
+    const hidden = setThreadDetailsItem(settings, usage, false);
+    expect(hidden).toEqual({ usage: false });
+    const restored = setThreadDetailsItem({ ...settings, threadDetailsItems: hidden }, usage, true);
+    expect(restored).toEqual({});
+  });
 
   it("orders blocks from the saved list, keeping unknown ids out and missing ones near their default neighbor", () => {
     expect(
       resolveThreadDetailsOrder({
-        threadDetailsOrder: ["relationships", "retired", "environment", "branch", "relationships"],
+        threadDetailsOrder: ["machineLoad", "retired", "usage", "machineLoad"],
       }),
-    ).toEqual([
-      "relationships",
-      "tasks",
-      "usage",
-      "context",
-      "machineLoad",
-      "environment",
-      "workspace",
-      "openIn",
-      "scripts",
-      "branch",
-      "git",
-      "repositories",
-      "servers",
-      "automations",
-    ]);
+    ).toEqual(["machineLoad", "usage", "context"]);
   });
 
   it("saves an order equal to the default as empty", () => {
     const order = resolveThreadDetailsOrder({ threadDetailsOrder: [] });
-    const moved = moveThreadDetailsBlock(order, "usage", "environment");
-    expect(moved[0]).toBe("usage");
+    const moved = moveThreadDetailsBlock(order, "machineLoad", "usage");
+    expect(moved).toEqual(["machineLoad", "usage", "context"]);
     expect(
       moveThreadDetailsBlock(
         resolveThreadDetailsOrder({ threadDetailsOrder: moved }),
-        "usage",
-        "tasks",
+        "machineLoad",
+        "context",
       ),
     ).toEqual([]);
-    expect(moveThreadDetailsBlock(order, "environment", "workspace").slice(0, 2)).toEqual([
-      "workspace",
-      "environment",
-    ]);
   });
 });

@@ -135,10 +135,6 @@ vi.mock(import("./ProjectDefaultsSettings"), async (original) => ({
   ...(await original()),
   ProjectDefaultsSettings: (() => null) as never,
 }));
-vi.mock(import("./ProjectActionsSettings"), async (original) => ({
-  ...(await original()),
-  ProjectActionsSettings: (() => <div data-testid="project-actions" />) as never,
-}));
 
 vi.mock(import("../files/projectFilesQueryState"), async (original) => ({
   ...(await original()),
@@ -316,8 +312,6 @@ async function mountSettings(search: SettingsScopeSearch) {
 
 const nameInput = (screen: Screen) =>
   screen.container.querySelector<HTMLInputElement>('[aria-label="Project name"]')!;
-const removeCheckout = (screen: Screen, root: string) =>
-  screen.container.querySelector<HTMLButtonElement>(`[aria-label="Remove checkout ${root}"]`)!;
 const removeAll = (screen: Screen) =>
   [...screen.container.querySelectorAll("button")].find((button) =>
     button.textContent?.includes("Remove all entries"),
@@ -347,6 +341,18 @@ async function expectProjectAccessDeniedToast(title: string) {
 }
 
 describe("project organization", () => {
+  it("shows simplified project settings without developer-only sections", async () => {
+    setup();
+    state.projects = [state.projects[0]!];
+    await using screen = await mountPanel();
+    expect(screen.container.textContent).toContain("/work/primary");
+    expect(screen.container.textContent).not.toContain("Checkouts");
+    expect(screen.container.textContent).not.toContain("Repositories");
+    expect(screen.container.textContent).not.toContain("Worktree layout");
+    expect(screen.container.textContent).not.toContain("Add action");
+    expect(screen.container.textContent).not.toContain("Can't find a setting?");
+  });
+
   it("archives the checkout on every machine while one machine is picked", async () => {
     setup();
     await using _screen = await mountPanel({ machine: primaryId });
@@ -404,32 +410,6 @@ describe("project settings permissions", () => {
     expect(state.update.mock.calls[0]![0].environmentId).toBe(primaryId);
   });
 
-  it("disables removal for a checkout whose project grant is missing", async () => {
-    setup();
-    await grant(remoteId, AsyncResult.success(session([])));
-    await using screen = await mountPanel();
-    expect(removeCheckout(screen, "/work/remote").disabled).toBe(true);
-    expect(removeCheckout(screen, "/work/primary").disabled).toBe(false);
-  });
-
-  it("removes a writable checkout while removal of the mixed group stays denied", async () => {
-    setup();
-    await grant(remoteId, AsyncResult.success(session([])));
-    await using screen = await mountPanel();
-    const initialHref = screen.router.state.location.href;
-    expect(removeAll(screen).disabled).toBe(true);
-
-    await userEvent.click(removeCheckout(screen, "/work/primary"));
-    await vi.waitFor(() => expect(state.delete).toHaveBeenCalledOnce());
-    expect(state.delete).toHaveBeenCalledWith({
-      environmentId: primaryId,
-      input: { projectId: state.projects[0]!.id, force: true },
-    });
-    await vi.waitFor(() => expect(state.releaseUploads).toHaveBeenCalledOnce());
-    expect(state.clearDraft).toHaveBeenCalledOnce();
-    expect(screen.router.state.location.href).toBe(initialHref);
-  });
-
   it("does not navigate when removal finishes after leaving for another project", async () => {
     setup();
     state.projects = [state.projects[0]!];
@@ -446,54 +426,6 @@ describe("project settings permissions", () => {
     await vi.waitFor(() =>
       expect(screen.router.state.location.search).toEqual({ project: "another" }),
     );
-  });
-
-  it("moves a draft on the removed checkout to a remaining checkout of the group", async () => {
-    setup();
-    const draftId = DraftId.make("draft-handed-off");
-    const [primaryProject, remoteProject] = state.projects;
-    const drafts = useComposerDraftStore.getState();
-    drafts.setLogicalProjectDraftThreadId(
-      "github.com/example/shared-repo",
-      scopeProjectRef(primaryId, primaryProject!.id),
-      draftId,
-    );
-    // "Add to another machine" hands the open draft to the new checkout this way.
-    drafts.setDraftThreadContext(draftId, {
-      projectRef: scopeProjectRef(remoteId, remoteProject!.id),
-      environmentSelection: "manual",
-      loadBalancedEnvironmentId: null,
-    });
-    drafts.setPrompt(draftId, "keep this prompt");
-    const groupDraftId = DraftId.make("draft-in-group");
-    drafts.setLogicalProjectDraftThreadId(
-      "github.com/example/shared-repo",
-      scopeProjectRef(remoteId, remoteProject!.id),
-      groupDraftId,
-      { group: { id: "release", name: "Release work" } },
-    );
-    drafts.setPrompt(groupDraftId, "keep this group prompt");
-    let ownerAtRelease: EnvironmentId | undefined;
-    state.releaseUploads.mockImplementationOnce(() => {
-      ownerAtRelease = drafts.getDraftSession(draftId)?.environmentId;
-    });
-    await using screen = await mountPanel();
-
-    await userEvent.click(removeCheckout(screen, "/work/remote"));
-    await vi.waitFor(() => expect(state.releaseUploads).toHaveBeenCalledOnce());
-
-    // Released any earlier, the draft's files would go with the checkout.
-    expect(ownerAtRelease).toBe(primaryId);
-    for (const [id, prompt] of [
-      [draftId, "keep this prompt"],
-      [groupDraftId, "keep this group prompt"],
-    ] as const) {
-      expect(useComposerDraftStore.getState().getDraftSession(id)).toMatchObject({
-        environmentId: primaryId,
-        projectId: primaryProject!.id,
-      });
-      expect(useComposerDraftStore.getState().getComposerDraft(id)?.prompt).toBe(prompt);
-    }
   });
 
   it("keeps a removed checkout's draft when removing the rest of the project fails", async () => {

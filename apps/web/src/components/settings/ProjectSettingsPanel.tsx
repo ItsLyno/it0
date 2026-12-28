@@ -1,35 +1,27 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
 
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { SidebarProjectGroupingMode } from "@t3tools/contracts/settings";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { useProjectGroupUpdate, type ProjectGroupUpdate } from "../../hooks/useProjectGroupUpdate";
 import { useRemoveProjectMembers } from "../../hooks/useRemoveProjectMembers";
 import { Navigate, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { InfoIcon, Trash2Icon } from "lucide-react";
+import { Trash2Icon } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
-import { T, useGT, useMessages, plural, part } from "gt-react";
+import { T, useGT, plural, part } from "gt-react";
 
-import { persistClientSettingsUpdate, useClientSettings } from "../../hooks/useSettings";
-import { derivePhysicalProjectKey } from "@t3tools/client-runtime/state/project-grouping";
 import { SCRATCH_PROJECT_TITLE } from "@t3tools/client-runtime/state/scratch-project-title";
-import {
-  PROJECT_GROUPING_MODE_LABELS,
-  withProjectGroupingOverride,
-  type SidebarProjectGroupMember,
-  type SidebarProjectSnapshot,
+import type {
+  SidebarProjectGroupMember,
+  SidebarProjectSnapshot,
 } from "../../sidebarProjectGrouping";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { refreshProjectFaviconUrl } from "../../state/assets";
 import { ProjectFavicon } from "../ProjectFavicon";
-import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
-import { stackedThreadToast, toastManager } from "../ui/toast";
+import { toastManager } from "../ui/toast";
 import {
   SettingResetButton,
   SettingsPageContainer,
@@ -40,10 +32,7 @@ import {
   canPickExternalProjectFavicon,
   ProjectFaviconPickerDialog,
 } from "./ProjectFaviconPickerDialog";
-import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
-import { ProjectRepositoriesSettings } from "./ProjectRepositoriesSettings";
-import { ProjectWorktreeLayoutSettings } from "./ProjectWorktreeLayoutSettings";
 import {
   defaultProjectIcon,
   hasDefaultProjectIcon,
@@ -51,7 +40,6 @@ import {
   scopeProjectSettingsGroup,
 } from "./ProjectSettingsPanel.logic";
 import { useSettingsProjectGroups } from "./useSettingsProjectGroups";
-import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { TooltipPath } from "../ui/tooltip";
 
@@ -60,83 +48,6 @@ const ProjectIconPickerDialog = lazy(() =>
     default: module.ProjectIconPickerDialog,
   })),
 );
-
-function isGroupingSelection(value: unknown): value is SidebarProjectGroupingMode | "inherit" {
-  return (
-    value === "inherit" ||
-    value === "repository" ||
-    value === "repository_path" ||
-    value === "separate"
-  );
-}
-
-// Grouping overrides are client settings, so they stay editable without project write access.
-function CheckoutGroupingSelect({ member }: { member: SidebarProjectGroupMember }) {
-  const gt = useGT();
-  const m = useMessages();
-  const overrideKey = derivePhysicalProjectKey(member);
-  const globalMode = useClientSettings((settings) => settings.sidebarProjectGroupingMode);
-  const selection = useClientSettings(
-    (settings) => settings.sidebarProjectGroupingOverrides?.[overrideKey] ?? "inherit",
-  );
-  return (
-    <Select
-      value={selection}
-      onValueChange={(value) => {
-        if (!isGroupingSelection(value)) return;
-        persistClientSettingsUpdate((current) => ({
-          ...current,
-          sidebarProjectGroupingOverrides: withProjectGroupingOverride(
-            current.sidebarProjectGroupingOverrides,
-            overrideKey,
-            value,
-          ),
-        })).catch((error) => {
-          console.error("Failed to save checkout grouping rule", error);
-          toastManager.add(
-            stackedThreadToast({
-              type: "error",
-              title: gt`Could not save grouping rule`,
-              description:
-                error instanceof Error
-                  ? (thrownErrorMessage(error, m) ?? error.message)
-                  : gt`An error occurred.`,
-            }),
-          );
-        });
-      }}
-    >
-      <SelectTrigger
-        size="sm"
-        aria-label={gt`Grouping rule for ${{ path: member.workspaceRoot }} on ${{
-          environment: member.environmentLabel
-            ? `${member.environmentLabel} (${member.environmentId})`
-            : member.environmentId,
-        }}`}
-      >
-        <SelectValue>
-          {selection === "inherit"
-            ? gt`Default (${{ mode: m(PROJECT_GROUPING_MODE_LABELS[globalMode]) }})`
-            : m(PROJECT_GROUPING_MODE_LABELS[selection])}
-        </SelectValue>
-      </SelectTrigger>
-      <SelectPopup align="end" alignItemWithTrigger={false}>
-        <SelectItem hideIndicator value="inherit">
-          <T>Use global default</T>
-        </SelectItem>
-        <SelectItem hideIndicator value="repository">
-          {m(PROJECT_GROUPING_MODE_LABELS.repository)}
-        </SelectItem>
-        <SelectItem hideIndicator value="repository_path">
-          {m(PROJECT_GROUPING_MODE_LABELS.repository_path)}
-        </SelectItem>
-        <SelectItem hideIndicator value="separate">
-          {m(PROJECT_GROUPING_MODE_LABELS.separate)}
-        </SelectItem>
-      </SelectPopup>
-    </Select>
-  );
-}
 
 export type ProjectSettingsCategory = "general" | "source-control" | "project";
 
@@ -339,7 +250,6 @@ function ProjectDetail({
     setIsSavingFavicon(false);
   };
 
-  const hasMultipleCheckouts = group.memberProjects.length > 1;
   const canResetScratchTitle =
     group.memberProjects.every((member) => member.isScratch) &&
     group.memberProjects.some((member) => member.title !== SCRATCH_PROJECT_TITLE);
@@ -354,122 +264,9 @@ function ProjectDetail({
     }
   };
 
-  const checkoutsByEnvironment = new Map<EnvironmentId, SidebarProjectGroupMember[]>();
-  for (const member of group.memberProjects) {
-    const members = checkoutsByEnvironment.get(member.environmentId);
-    if (members) members.push(member);
-    else checkoutsByEnvironment.set(member.environmentId, [member]);
-  }
-  // A lone checkout is removed from the Danger section, but it still needs its grouping
-  // rule here so "Keep separate" can be undone.
-  const checkoutControls = (member: SidebarProjectGroupMember) => (
-    <div className="flex w-full min-w-0 items-center gap-2 @min-[32rem]/settings-row:w-auto">
-      <div className="min-w-0 flex-1 @min-[32rem]/settings-row:w-72 @min-[32rem]/settings-row:flex-none">
-        <CheckoutGroupingSelect member={member} />
-      </div>
-      {hasMultipleCheckouts ? (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!editableIds.has(member.environmentId)}
-          onClick={() => void removeMembers([member])}
-          aria-label={gt`Remove checkout ${{ path: member.workspaceRoot }}`}
-        >
-          {gt({ context: "verb, removes a checkout" })`Remove`}
-        </Button>
-      ) : null}
-    </div>
-  );
-  const checkoutChoices = (
-    <SettingsSection title={gt`Checkouts`}>
-      <p className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
-        <T>
-          Grouping rule decides how each checkout joins project groups in the sidebar. Changing it
-          can move a checkout to a different project.
-        </T>
-      </p>
-      {Array.from(checkoutsByEnvironment, ([environmentId, members]) => {
-        if (checkoutsByEnvironment.size === 1) {
-          return members.map((member) => (
-            <SettingsRow
-              key={member.physicalProjectKey}
-              title={member.environmentLabel ?? gt`Environment`}
-              description={member.workspaceRoot}
-              control={checkoutControls(member)}
-            />
-          ));
-        }
-        const firstMember = members[0]!;
-        const hasMultiple = members.length > 1;
-        const environment = environmentById.get(environmentId);
-        const labels = environment
-          ? settingsScopeEnvironmentLabels(environment, environments)
-          : {
-              primary: firstMember.environmentLabel ?? gt`Environment`,
-              secondary: environmentId,
-            };
-        return (
-          <SettingsRow
-            key={environmentId}
-            title={labels.primary}
-            description={
-              <>
-                {labels.secondary ? (
-                  <span className="block truncate">{labels.secondary}</span>
-                ) : null}
-                {!hasMultiple ? (
-                  <SharedTooltipTrigger
-                    render={<span dir="ltr" className="block truncate" />}
-                    label={<TooltipPath>{firstMember.workspaceRoot}</TooltipPath>}
-                  >
-                    {firstMember.workspaceRoot}
-                  </SharedTooltipTrigger>
-                ) : null}
-              </>
-            }
-            control={hasMultiple ? undefined : checkoutControls(firstMember)}
-          >
-            {hasMultiple ? (
-              <div className="space-y-3 pb-2 pt-1">
-                {members.map((member) => (
-                  <div
-                    key={member.physicalProjectKey}
-                    className="flex min-w-0 flex-col gap-1.5 @min-[36rem]/settings-row:flex-row @min-[36rem]/settings-row:items-center @min-[36rem]/settings-row:justify-between @min-[36rem]/settings-row:gap-3"
-                  >
-                    <SharedTooltipTrigger
-                      render={
-                        <span
-                          dir="ltr"
-                          className="min-w-0 max-w-full truncate text-xs text-muted-foreground/80"
-                        />
-                      }
-                      label={<TooltipPath>{member.workspaceRoot}</TooltipPath>}
-                    >
-                      {member.workspaceRoot}
-                    </SharedTooltipTrigger>
-                    <div className="shrink-0">{checkoutControls(member)}</div>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-          </SettingsRow>
-        );
-      })}
-    </SettingsSection>
-  );
-
   return (
     <>
       <SettingsPageContainer className="gap-6">
-        <Alert variant="info">
-          <InfoIcon aria-hidden />
-          <AlertDescription>
-            <T>
-              Can't find a setting? Keep this project picked above and hop to any other settings
-              page.
-            </T>
-          </AlertDescription>
-        </Alert>
         <SettingsSection id="project-overview" title={gt`Project`} hideTitle>
           {!canEditGroup ? (
             <p className="px-3 py-2 text-sm text-muted-foreground sm:px-4">
@@ -570,6 +367,31 @@ function ProjectDetail({
               </div>
             }
           />
+          <SettingsRow
+            title={gt`Folder`}
+            description={
+              group.memberProjects.length === 1 ? (
+                <SharedTooltipTrigger
+                  render={<span dir="ltr" className="block truncate font-mono text-xs" />}
+                  label={<TooltipPath>{group.memberProjects[0]!.workspaceRoot}</TooltipPath>}
+                >
+                  {group.memberProjects[0]!.workspaceRoot}
+                </SharedTooltipTrigger>
+              ) : (
+                <span className="flex flex-col gap-0.5">
+                  {group.memberProjects.map((member) => (
+                    <SharedTooltipTrigger
+                      key={member.physicalProjectKey}
+                      render={<span dir="ltr" className="block truncate font-mono text-xs" />}
+                      label={<TooltipPath>{member.workspaceRoot}</TooltipPath>}
+                    >
+                      {member.workspaceRoot}
+                    </SharedTooltipTrigger>
+                  ))}
+                </span>
+              )
+            }
+          />
           {canOrganize ? (
             <>
               <SettingsRow
@@ -620,10 +442,6 @@ function ProjectDetail({
           ) : null}
         </SettingsSection>
         <ProjectDefaultsSettings category="project" />
-        <ProjectActionsSettings />
-        <ProjectRepositoriesSettings members={group.memberProjects} />
-        <ProjectWorktreeLayoutSettings members={group.memberProjects} />
-        {checkoutChoices}
         <SettingsSection title={gt`Danger`}>
           <SettingsRow
             title={

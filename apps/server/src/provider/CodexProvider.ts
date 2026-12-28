@@ -144,7 +144,7 @@ const CODEX_APP_SERVER_PROBE_FORCE_KILL_AFTER = "2 seconds" as const;
 const CODEX_CATALOG_REFRESH_TIMEOUT_MS = 3_000;
 const CODEX_CONFIG_PROBE_TIMEOUT_MS = 3_000;
 const CODEX_CATALOG_REFRESH_POLL = "100 millis" as const;
-const CODEX_CLIENT_NAME = "T3 Code";
+const CODEX_CLIENT_NAME = "it0base";
 // Handshake plus account/models/skills requests can exceed the shared 10s probe budget.
 const CODEX_AUTH_PROBE_TIMEOUT_MS = 20_000;
 const CODEX_DISCOVERY_MARGIN_MS = 250;
@@ -686,6 +686,19 @@ export const codexAppServerEnvironment = (
   ...environment,
 });
 
+const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "::1"];
+
+/** Codex takes the system proxy without its exceptions, so our own MCP endpoint would go through it. */
+export const withLoopbackOutsideProxy = (environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
+  const excluded = (environment.NO_PROXY ?? environment.no_proxy ?? "")
+    .split(",")
+    .map((host) => host.trim())
+    .filter((host) => host !== "");
+  if (excluded.includes("*")) return environment;
+  const hosts = [...new Set([...excluded, ...LOOPBACK_HOSTS])].join(",");
+  return { ...environment, NO_PROXY: hosts, no_proxy: hosts };
+};
+
 export function buildCodexInitializeParams(): CodexSchema.InitializeParams {
   return {
     clientInfo: {
@@ -1212,7 +1225,7 @@ const makePendingCodexProvider = Effect.fn("CodexProvider.makePendingCodexProvid
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Codex is disabled in T3 Code settings.",
+        message: "Codex is disabled in it0base settings.",
       },
     });
   }
@@ -1315,7 +1328,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "Codex is disabled in T3 Code settings.",
+        message: "Codex is disabled in it0base settings.",
       },
     });
   }

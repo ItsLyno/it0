@@ -28,6 +28,7 @@ import { isProjectPinShortcut, ProjectPinButton } from "../ProjectPinButton";
 import { ADD_PROJECT_SCOPE_ITEM_VALUE, reduceSidebarProjectScopeMenuState } from "../Sidebar.logic";
 import { useVirtualizedCombobox, VirtualizedComboboxList } from "../VirtualizedComboboxList";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import {
   Combobox,
   ComboboxEmpty,
@@ -80,6 +81,9 @@ export interface SidebarProjectScopeMenuProps {
   readonly onToggleProjectScopeKey: (key: string) => void;
   readonly onOpenProjectSettings: (projectGroup: SidebarProjectSnapshot) => void;
   readonly onOpenAddProject: () => void;
+  readonly settledCount: number;
+  readonly showSettled: boolean;
+  readonly onToggleSettled: () => void;
 }
 
 /**
@@ -102,6 +106,9 @@ export function SidebarProjectScopeMenu({
   onToggleProjectScopeKey,
   onOpenProjectSettings,
   onOpenAddProject,
+  settledCount,
+  showSettled,
+  onToggleSettled,
 }: SidebarProjectScopeMenuProps) {
   const gt = useGT();
   const selected = environments.filter(
@@ -492,6 +499,17 @@ export function SidebarProjectScopeMenu({
             onChange={onChangeEnvironmentFilter}
           />
         ) : null}
+        <div className="shrink-0 border-t border-border/70 p-1">
+          <label className="flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base hover:bg-accent sm:min-h-7 sm:text-sm">
+            <Checkbox checked={showSettled} onCheckedChange={onToggleSettled} />
+            <span className="min-w-0 flex-1 truncate">
+              <T>Show settled</T>
+            </span>
+            <span aria-hidden className="text-muted-foreground text-xs tabular-nums">
+              {settledCount}
+            </span>
+          </label>
+        </div>
       </ComboboxPopup>
     </Combobox>
   );

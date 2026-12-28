@@ -74,7 +74,11 @@ import {
   shouldShowInstanceBadge,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
-import { providerModelKey, sortProviderModelItems } from "@t3tools/client-runtime/model-ordering";
+import {
+  providerModelKey,
+  sortProviderModelItems,
+  supersededModelKeys,
+} from "@t3tools/client-runtime/model-ordering";
 import { hasRuntimeModelCatalog } from "../../providerModels";
 
 type ModelPickerItem = {
@@ -368,9 +372,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
   /** The owning popup moves focus here when it opens (its `initialFocus`). */
   searchInputRef: RefObject<HTMLInputElement | null>;
-  /** Sits beside an effort column: fills the shared row, and stacks above it on narrow screens. */
+  /** Sits above an effort section and fills the height the popup leaves it. */
   docked?: boolean;
-  /** Right at the end of the search text moves into the popup's effort column. */
+  /** Right at the end of the search text moves into the popup's effort section. */
   onFocusEffort?: () => void;
   /** Closes the list column, inside the popup's fixed height. */
   listFooter?: ReactNode;
@@ -476,13 +480,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   });
   const favoritesSet = new Set(favorites.map((fav) => providerModelKey(fav.provider, fav.model)));
   const [expandedLegacyInstances, setExpandedLegacyInstances] = useState(
-    () =>
-      new Set<ProviderInstanceId>(
-        activeModel?.isLegacy &&
-          !favoritesSet.has(providerModelKey(props.activeInstanceId, activeModelSlug))
-          ? [props.activeInstanceId]
-          : [],
-      ),
+    () => new Set<ProviderInstanceId>(),
+  );
+  // Fixed while open, so picking an older model never moves the rows under the pointer.
+  const [initialModelKey] = useState(() =>
+    providerModelKey(props.activeInstanceId, activeModelSlug),
   );
   // The thread's backend opens expanded, so its models show without a click.
   const [expandedSubProviderKeys, setExpandedSubProviderKeys] = useState(
@@ -639,6 +641,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     return out;
   })();
 
+  const supersededKeys = supersededModelKeys(flatModels.filter((model) => !model.isUnavailable));
+  const isOlderModel = (model: ModelPickerItem) => {
+    const key = providerModelKey(model.instanceId, model.slug);
+    return (
+      (model.isLegacy === true || supersededKeys.has(key)) &&
+      !favoritesSet.has(key) &&
+      key !== initialModelKey
+    );
+  };
+
   const subProvidersByInstance = new Map(
     instanceEntries.flatMap((entry) =>
       entry.snapshot.subProviders?.length
@@ -663,7 +675,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       if (!matchesLockedProvider(model)) continue;
       const isFavorite = favoritesSet.has(providerModelKey(model.instanceId, model.slug));
       if (isFavorite) addRow("favorites");
-      if (model.isLegacy && !isFavorite) {
+      if (isOlderModel(model)) {
         tabsWithLegacyRow.add(model.instanceId);
       } else {
         addRow(model.instanceId);
@@ -750,9 +762,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     const currentModels: ModelPickerItem[] = [];
     const legacyModels: ModelPickerItem[] = [];
     for (const model of filteredModels) {
-      const isLegacy =
-        model.isLegacy && !favoritesSet.has(providerModelKey(model.instanceId, model.slug));
-      (isLegacy ? legacyModels : currentModels).push(model);
+      (isOlderModel(model) ? legacyModels : currentModels).push(model);
     }
     if (legacyModels.length === 0) {
       return null;
@@ -856,9 +866,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const allItemKeys = ((): string[] => [
     ...flatModels.map((model) => modelPickerModelKey(model.instanceId, model.slug)),
     ...new Set(
-      flatModels
-        .filter((model) => model.isLegacy)
-        .map((model) => modelPickerLegacySectionKey(model.instanceId)),
+      flatModels.filter(isOlderModel).map((model) => modelPickerLegacySectionKey(model.instanceId)),
     ),
     ...[...subProvidersByInstance].flatMap(([instanceId, subProviders]) =>
       subProviders.map((subProvider) =>
@@ -978,8 +986,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       <div
         ref={pickerContentRef}
         className={cn(
-          "relative flex w-screen max-w-90 flex-row overflow-hidden",
-          props.docked ? "max-sm:h-56 max-sm:w-full max-sm:max-w-none" : "max-h-86.5",
+          "relative flex flex-row overflow-hidden",
+          props.docked ? "min-h-24 w-full flex-1" : "max-h-86.5 w-screen max-w-90",
         )}
         // Docked, the popup sets the height; a minimum here would overflow short windows.
         style={
@@ -1119,7 +1127,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 ) {
                   e.preventDefault();
                   e.stopPropagation();
-                  // The column shows the selected model's effort, so a highlighted model is picked
+                  // The section shows the selected model's effort, so a highlighted model is picked
                   // first; the owning popup then moves focus to that model's levels.
                   const highlighted = highlightedModelKeyRef.current
                     ? parseModelPickerModelKey(highlightedModelKeyRef.current)

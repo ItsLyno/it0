@@ -5,7 +5,6 @@ import type { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/
 import { RegistryContext } from "@effect/atom-react";
 import { T, useGT, plural, part } from "gt-react";
 import {
-  createContext,
   memo,
   type ReactNode,
   useContext,
@@ -92,9 +91,6 @@ function lockBackgroundScroll(popup: HTMLElement | null) {
   };
 }
 
-/** What a docked effort column needs from its picker: the model it serves. */
-export const DockedPickerContext = createContext<{ modelLabel: string }>({ modelLabel: "" });
-
 export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   environmentId: EnvironmentId | null;
   workspaceCwd?: string | null;
@@ -132,10 +128,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   /** Composer shortcuts this trigger answers besides the picker's own. */
   triggerShortcuts?: string;
   /**
-   * Docks an effort column beside the list and a footer under both. The popup then stays open
-   * until Escape or an outside press, and picking a model moves focus to its levels.
+   * Docks an effort section and a footer under the list. The popup then stays open until Escape
+   * or an outside press, and picking a model moves focus to its reasoning slider.
    */
-  effortColumn?: ReactNode;
+  effortSection?: ReactNode;
   footer?: ReactNode;
 }) {
   const composerFloatingLayerProps = useComposerMenuProps();
@@ -164,7 +160,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   // Touch opens on the popup itself so the on-screen keyboard stays down until the search is tapped.
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const size = props.size ?? "sm";
-  const docked = props.effortColumn !== undefined;
+  const docked = props.effortSection !== undefined;
 
   const activeEntry =
     props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
@@ -206,24 +202,18 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   };
 
   /**
-   * Focuses the selected reasoning level, else the first level. With `rows: "any"` it falls back
-   * to the column's first enabled option. False when nothing took focus.
+   * Focuses the reasoning slider. With `rows: "any"` it falls back to the section's first enabled
+   * option.
    */
   const focusEffort = (rows: "levels" | "any") => {
-    const column = popupRef.current?.querySelector("[data-model-picker-effort]");
-    const level =
-      column?.querySelector<HTMLElement>(
-        '[data-effort-level][aria-checked="true"]:not(:disabled)',
-      ) ?? column?.querySelector<HTMLElement>("[data-effort-level]:not(:disabled)");
-    // No aria-checked here: an On switch is checked but is not where focus belongs.
-    const row =
-      level ??
+    const section = popupRef.current?.querySelector("[data-model-picker-effort]");
+    const target =
+      section?.querySelector<HTMLElement>("[data-effort-slider] input:not(:disabled)") ??
       (rows === "any"
-        ? column?.querySelector<HTMLElement>("[data-effort-row]:not(:disabled)")
+        ? section?.querySelector<HTMLElement>("[data-effort-row]:not(:disabled)")
         : null);
-    row?.focus({ preventScroll: true });
-    row?.scrollIntoView({ block: "nearest" });
-    return row != null;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest" });
   };
   const openTarget = (target: "effort" | "permissions") => {
     if (target === "effort") {
@@ -242,7 +232,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       setIsMenuOpen(false);
       return;
     }
-    // The column renders the new model's levels on commit.
+    // The section renders the new model's levels on commit.
     window.requestAnimationFrame(() => focusEffort("levels"));
   };
 
@@ -353,7 +343,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       {...(docked
         ? {
             docked,
-            onFocusEffort: () => void focusEffort("any"),
+            onFocusEffort: () => focusEffort("any"),
             // Inside the fixed height, so switching to or from a ChatGPT plan never resizes it.
             ...(props.selectedModels === undefined
               ? { listFooter: <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} /> }
@@ -502,30 +492,32 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         padding="none"
         touchBackdrop
       >
-        {props.effortColumn ? (
-          <DockedPickerContext value={{ modelLabel: triggerTitle }}>
-            <div className="flex max-h-(--available-height) max-w-(--available-width) flex-col">
-              {/* One fixed height, so a model with more options never resizes the popup. Short
-                  windows shrink it and keep the footer. */}
-              <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
-                {picker}
-                <div
-                  data-model-picker-effort
-                  className="flex min-h-0 w-48 flex-col sm:shrink-0 border-l border-border/70 bg-muted/40 max-sm:h-64 max-sm:w-full max-sm:border-t max-sm:border-l-0"
-                  onKeyDown={(event) => {
-                    if (event.key !== "ArrowLeft" || event.altKey || event.ctrlKey || event.metaKey)
-                      return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    searchInputRef.current?.focus();
-                  }}
-                >
-                  {props.effortColumn}
-                </div>
+        {props.effortSection ? (
+          // One fixed height, so a model with more options shrinks the list and never moves it.
+          // It sits inside the limits, because Base UI measures the popup with them set to max-content.
+          <div className="flex max-h-(--available-height) max-w-(--available-width) flex-col">
+            <div className="flex h-104 min-h-0 w-96 max-w-full flex-col">
+              {picker}
+              <div
+                data-model-picker-effort
+                className="flex min-h-0 shrink-0 flex-col"
+                onKeyDown={(event) => {
+                  // An option's side menu is a React child here, but it handles its own keys.
+                  if (!event.currentTarget.contains(event.target as Node)) return;
+                  if (event.altKey || event.ctrlKey || event.metaKey) return;
+                  if (event.nativeEvent.isComposing) return;
+                  const typesInSearch = event.key.length === 1 && event.key !== " ";
+                  if (event.key !== "ArrowLeft" && !typesInSearch) return;
+                  if (!typesInSearch) event.preventDefault();
+                  event.stopPropagation();
+                  searchInputRef.current?.focus();
+                }}
+              >
+                {props.effortSection}
               </div>
               {props.footer}
             </div>
-          </DockedPickerContext>
+          </div>
         ) : (
           picker
         )}

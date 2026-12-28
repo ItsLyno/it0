@@ -2,7 +2,6 @@ import { FilePasswordPrompt } from "./FilePasswordPrompt";
 /* oxlint-disable react/no-array-index-key -- Spreadsheet rows and columns retain their source positions. */
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import type { OfficePreviewKind } from "@t3tools/shared/filePreview";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useEffectEvent, useContext, useEffect, useRef, useState } from "react";
@@ -29,6 +28,7 @@ import {
 } from "./fileSurfaceChrome";
 import {
   officePreviewDownloadLimit,
+  type DocumentPreviewKind,
   type OfficeFileSource,
   type OfficeWorkerResult,
 } from "./officePreviewProtocol";
@@ -43,7 +43,7 @@ const NotebookPreview = lazyPanel(() => import("./NotebookPreview"), <FileSurfac
 type Workbook = Extract<OfficeWorkerResult, { type: "ods" }>;
 
 export default function OfficeViewer(
-  props: OfficeFileSource & { readonly kind: Exclude<OfficePreviewKind, "docx" | "xlsx" | "pptx"> },
+  props: OfficeFileSource & { readonly kind: DocumentPreviewKind },
 ) {
   const gt = useGT();
   const messages = useMessages();

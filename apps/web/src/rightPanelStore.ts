@@ -62,7 +62,7 @@ export type RightPanelSurface =
       splitDirection?: "horizontal" | "vertical";
     }
   | { id: "diff"; kind: "diff" }
-  | { id: "video"; kind: "video" }
+  | VideoSurface
   | {
       id: "files";
       kind: "files";
@@ -128,6 +128,26 @@ export type RightPanelSurface =
     };
 
 export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
+
+export type VideoSurface =
+  | { id: "video"; kind: "video" }
+  | {
+      id: `video:${string}`;
+      kind: "video";
+      environmentId: EnvironmentId;
+      threadId: ThreadId;
+    };
+
+export function videoSurface(
+  target: ScopedThreadRef,
+): Extract<VideoSurface, { threadId: ThreadId }> {
+  return {
+    id: `video:${scopedThreadKey(target)}`,
+    kind: "video",
+    environmentId: target.environmentId,
+    threadId: target.threadId,
+  };
+}
 
 const threadSurface = (threadId: ThreadId): ThreadSurface => ({
   id: `thread:${threadId}`,
@@ -221,6 +241,7 @@ interface RightPanelStoreState {
   ) => void;
   /** Opens a side chat or subagent of `ref`'s environment as a tab; `ref` itself has no tab. */
   openThread: (ref: ScopedThreadRef, threadId: ThreadId) => void;
+  openVideo: (ref: ScopedThreadRef, target?: ScopedThreadRef) => void;
   openLinkedThread: (ref: ScopedThreadRef, target: LinkedThreadTarget) => void;
   /** Records the title the linked environment gave, so the tab and a reopened one show it. */
   setLinkedThreadTitle: (ref: ScopedThreadRef, surfaceId: string, title: string) => void;
@@ -1220,6 +1241,17 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                 upsertSurface(current, threadSurface(threadId)),
               ),
         ),
+      openVideo: (ref, target) =>
+        set((state) => {
+          const hostRef = rightPanelHostRef(ref);
+          const surface: VideoSurface =
+            target === undefined || scopedThreadKey(target) === scopedThreadKey(hostRef)
+              ? { id: "video", kind: "video" }
+              : videoSurface(target);
+          return userAction(state, scopedThreadKey(ref), (current) =>
+            upsertSurface(current, surface),
+          );
+        }),
       openLinkedThread: (ref, target) =>
         set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {

@@ -13,12 +13,14 @@ import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
 } from "@t3tools/shared/usageLimits";
-import { GaugeIcon } from "lucide-react";
-import { useState } from "react";
+import { AlarmClockIcon, AlarmClockOffIcon, GaugeIcon, PauseIcon, PlayIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { OpenAI } from "../Icons";
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
-import { Button, InlineButton } from "../ui/button";
+import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { toastManager } from "../ui/toast";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
@@ -201,29 +203,81 @@ function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: R
     }
     setPendingAction(null);
   }
-  // Inline errors would widen the actions column and crush the title.
+  const resumeLabel =
+    pendingAction === "resume"
+      ? gt`Saving...`
+      : scheduled
+        ? gt`Cancel auto-resume`
+        : resetPassed
+          ? gt`Resume now`
+          : gt`Resume at reset`;
+  const snoozeLabel =
+    pendingAction === "snooze" ? gt`Saving...` : snoozed ? gt`Wake now` : gt`Snooze until reset`;
   return (
-    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
-      <InlineButton touchTarget="padded" disabled={pending} onClick={() => void toggle("resume")}>
-        {pendingAction === "resume"
-          ? gt`Saving...`
-          : scheduled
-            ? gt`Cancel auto-resume`
-            : resetPassed
-              ? gt`Resume now`
-              : gt`Resume at reset`}
-      </InlineButton>
-      <InlineButton
-        touchTarget="padded"
+    <>
+      <RecoveryIconButton
+        label={resumeLabel}
+        pressed={scheduled}
+        disabled={pending}
+        onClick={() => void toggle("resume")}
+      >
+        {pendingAction === "resume" ? (
+          <Spinner size="xs" aria-hidden="true" />
+        ) : scheduled ? (
+          <PauseIcon aria-hidden="true" />
+        ) : (
+          <PlayIcon aria-hidden="true" />
+        )}
+      </RecoveryIconButton>
+      <RecoveryIconButton
+        label={snoozeLabel}
+        pressed={snoozed}
         disabled={pending || (!snoozed && resetPassed)}
         onClick={() => void toggle("snooze")}
       >
-        {pendingAction === "snooze"
-          ? gt`Saving...`
-          : snoozed
-            ? gt`Wake now`
-            : gt`Snooze until reset`}
-      </InlineButton>
-    </span>
+        {pendingAction === "snooze" ? (
+          <Spinner size="xs" aria-hidden="true" />
+        ) : snoozed ? (
+          <AlarmClockOffIcon aria-hidden="true" />
+        ) : (
+          <AlarmClockIcon aria-hidden="true" />
+        )}
+      </RecoveryIconButton>
+    </>
+  );
+}
+
+function RecoveryIconButton({
+  label,
+  pressed,
+  disabled,
+  onClick,
+  children,
+}: {
+  readonly label: string;
+  readonly pressed: boolean;
+  readonly disabled: boolean;
+  readonly onClick: () => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            size="icon-xs"
+            variant="ghost-warning"
+            aria-label={label}
+            aria-pressed={pressed}
+            data-pressed={pressed ? "" : undefined}
+            disabled={disabled}
+            onClick={onClick}
+          >
+            {children}
+          </Button>
+        }
+      />
+      <TooltipPopup>{label}</TooltipPopup>
+    </Tooltip>
   );
 }

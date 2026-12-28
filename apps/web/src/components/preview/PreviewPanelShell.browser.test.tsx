@@ -134,4 +134,37 @@ describe("PreviewPanelShell resize", () => {
       localStorage.removeItem(storageKey);
     }
   });
+
+  it("keeps the opening width transition active across an initial mount clamp", async () => {
+    const storageKey = "test:preview-panel-open-animation";
+    const styles = document.createElement("style");
+    styles.textContent = stylesheet;
+    document.head.append(styles);
+    try {
+      using _width = stubGlobal("innerWidth", 1280);
+      await using screen = await render(
+        <div style={{ width: 900 }}>
+          <PreviewPanelShell
+            mode="inline"
+            defaultWidth={760}
+            widthStorageKey={storageKey}
+            openAnimationDurationMs={380}
+            open
+          >
+            <div role="region" aria-label="Animated panel" />
+          </PreviewPanelShell>
+        </div>,
+      );
+      const host = screen.getByRole("separator").element().parentElement!;
+
+      await vi.waitFor(() => {
+        expect(host.style.getPropertyValue("--resizable-width")).toBe("540px");
+      });
+      expect(host.style.transitionDuration).not.toBe("0ms");
+      expect(getComputedStyle(host).transitionProperty).toContain("width");
+    } finally {
+      styles.remove();
+      localStorage.removeItem(storageKey);
+    }
+  });
 });

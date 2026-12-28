@@ -36,6 +36,17 @@ const provider: ServerProvider = {
 };
 
 describe("provider compatibility", () => {
+  it("rates providers in this build whatever version the app shows", () => {
+    assert.strictEqual(
+      resolveProviderCompatibility(
+        ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
+        driver,
+        "0.100.0",
+      )?.status,
+      "broken",
+    );
+  });
+
   it("keeps releases before V2 on the OpenCode 1 policy they shipped with", () => {
     // Older builds fetch main's manifest; their V1 orchestrator cannot drive OpenCode 2.
     const opencode = ProviderDriverKind.make("opencode");

@@ -1,10 +1,6 @@
 import { useGT } from "gt-react";
 import { useEffect, useRef } from "react";
 import type { PhoneViewer } from "@t3tools/client-runtime/device/phone-viewer";
-import type {
-  DeviceAccessorySource,
-  DeviceModelSource,
-} from "@t3tools/client-runtime/device/model";
 import type { DeviceShapeProfile } from "@t3tools/client-runtime/device/shape-profile";
 import type { createPhoneInteraction } from "@t3tools/client-runtime/device/phone-interaction";
 import type { DeviceScreenSize, DeviceStreamClient } from "@t3tools/client-runtime/device/stream";
@@ -15,12 +11,9 @@ const loadPhoneViewer = () => import("@t3tools/client-runtime/device/phone-viewe
 
 export function DevicePhoneViewport(props: {
   readonly profile: DeviceShapeProfile;
-  readonly model: DeviceModelSource | null;
-  readonly accessory: DeviceAccessorySource | null;
   readonly source: HTMLCanvasElement;
   readonly onFrameListener: (listener: (() => void) | null) => void;
   readonly onResetReady: (reset: (() => void) | null) => void;
-  readonly onInputCancel: (cancel: (() => void) | null) => void;
   readonly client: DeviceStreamClient;
   readonly screen: DeviceScreenSize | null;
   readonly foldAngle: number | null;
@@ -33,9 +26,7 @@ export function DevicePhoneViewport(props: {
   const screenRef = useRef(props.screen);
   const foldAngleRef = useRef(props.foldAngle);
   const profileRef = useRef(props.profile);
-  const modelRef = useRef(props.model);
-  const accessoryRef = useRef(props.accessory);
-  const { source, onFrameListener, client, onInputCancel, onResetReady, onUnavailable } = props;
+  const { source, onFrameListener, client, onResetReady, onUnavailable } = props;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes the fold angle into the imperative 3D phone viewer
   useEffect(() => {
@@ -43,17 +34,13 @@ export function DevicePhoneViewport(props: {
     viewerRef.current?.setFoldAngle(props.foldAngle);
   }, [props.foldAngle]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes screen, profile, model and accessory changes into the imperative 3D phone viewer
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes screen and profile changes into the imperative 3D phone viewer
   useEffect(() => {
     screenRef.current = props.screen;
     profileRef.current = props.profile;
-    modelRef.current = props.model;
-    accessoryRef.current = props.accessory;
     interactionRef.current?.end();
-    viewerRef.current?.setModel(props.model);
-    viewerRef.current?.setAccessory(props.accessory);
     viewerRef.current?.setScreen(props.screen, props.profile);
-  }, [props.screen, props.profile, props.model, props.accessory]);
+  }, [props.screen, props.profile]);
 
   // The 3D viewer lives as long as its canvas; later prop changes are pushed into it above.
   const mountViewer = (canvas: HTMLCanvasElement | null) => {
@@ -68,23 +55,19 @@ export function DevicePhoneViewport(props: {
                 canvas,
                 source,
                 onUnavailable,
-                onModelError: (cause) => console.warn("Device 3D asset could not load", cause),
                 profile: profileRef.current,
-                model: modelRef.current,
-                accessory: accessoryRef.current,
                 foldAngle: foldAngleRef.current,
               }),
         ),
       touch: (phase, point) => client.sendTouch(phase, point.x, point.y),
       viewerRef,
       interactionRef,
-      onInputCancel,
       onResetReady,
       onFrameListener,
       onUnavailable,
-      ready: ({ viewer }) => {
+      ready: (viewer) => {
         viewer.setScreen(screenRef.current);
-        return { frame: viewer.frameUpdated };
+        return viewer.frameUpdated;
       },
     });
   };

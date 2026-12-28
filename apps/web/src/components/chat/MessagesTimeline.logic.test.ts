@@ -14,6 +14,7 @@ import type {
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { DEFAULT_CLIENT_SETTINGS, type ToolCallVisibility } from "@t3tools/contracts/settings";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
 import * as DateTime from "effect/DateTime";
 import {
@@ -1630,7 +1631,7 @@ describe("v2 run and attempt history", () => {
     const ended = { ...running, turnEnded: true };
     const rows = (
       timelineEntries: ReadonlyArray<TimelineEntry>,
-      toolCallVisibility: "hideSuccessful" | "hideAll" | "zen",
+      toolCallVisibility: ToolCallVisibility,
       latestRun?: typeof ended | typeof running,
     ) =>
       deriveMessagesTimelineRows({
@@ -1641,9 +1642,37 @@ describe("v2 run and attempt history", () => {
         turnDiffSummaries: [],
         supportsConversationRollback: false,
         toolCallVisibility,
-      }).map((row) => row.id);
+      }).map((row) => (row.kind === "work-live" ? row.entry.id : row.id));
 
     const turn = [user, step, passed, failed, final];
+    if (passed.kind !== "work") throw new Error("Missing command");
+    const thought: TimelineEntry = {
+      ...passed,
+      id: "thought",
+      entry: {
+        ...passed.entry,
+        id: "thought",
+        itemType: "reasoning",
+        tone: "thinking",
+        detail: "Inspecting arguments",
+      },
+    };
+    const call: TimelineEntry = {
+      ...passed,
+      id: "call",
+      entry: {
+        ...passed.entry,
+        id: "call",
+        itemType: "dynamic_tool",
+        toolLifecycleStatus: "inProgress",
+      },
+    };
+    const visibility = DEFAULT_CLIENT_SETTINGS.toolCallVisibility;
+    expect(rows([user, thought, passed, call], visibility, running)).toEqual(
+      rows([user], visibility, running),
+    );
+    expect(rows([user, thought, passed, final], visibility)).toEqual(["user", "final"]);
+    expect(rows([user, step, passed, final], visibility)).toContain("step");
     expect(rows(turn, "hideSuccessful")).toEqual([
       "user",
       "turn-fold:turn-1",

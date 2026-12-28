@@ -6,6 +6,7 @@ import {
   getSettingsSearchTargetScope,
   isSettingsSearchScopeAvailable,
   searchSettings,
+  settingsNavGroups,
   SETTINGS_NAV_LABELS,
   SETTINGS_SECTION_LABELS,
   type SettingsSearchItem,
@@ -100,7 +101,39 @@ describe("searchSettings", () => {
       expect.arrayContaining(["provider-update-checks", "continue-threads-after-server-update"]),
     );
     expect(ids("opening threads")).toEqual(["open-threads-at-last-user-message"]);
-    expect(ids("checkouts")).toContain("project-overview");
+    expect(ids("folder")).toContain("project-overview");
+  });
+
+  it("hides coding-only and labs settings pages from nav and available search items", () => {
+    const navPaths = settingsNavGroups(true).flatMap((group) => group.paths);
+    expect(navPaths).toContain("/settings/projects");
+    expect(navPaths).not.toContain("/settings/diffs");
+    expect(navPaths).not.toContain("/settings/source-control");
+    expect(navPaths).not.toContain("/settings/worktrees");
+    expect(navPaths).not.toContain("/settings/labs");
+
+    const available = filterAvailableSettingsSearchItems({
+      hasCloudPublicConfig: true,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: true,
+      isWslSettingsRowVisible: true,
+      hasThreadAutoSettlement: true,
+      hasPrimaryEnvironment: true,
+      managedTunnelActive: true,
+      hasPeerLinkHost: true,
+      hasFastWorktreeCheckoutEnvironment: true,
+      hasAgentFeedbackEnvironment: true,
+      hasTextGeneratorsEnvironment: true,
+      hasSecretProvidersEnvironment: true,
+    });
+    const hidden = new Set([
+      "/settings/diffs",
+      "/settings/source-control",
+      "/settings/worktrees",
+      "/settings/labs",
+    ]);
+    expect(available.filter((item) => hidden.has(item.to))).toEqual([]);
   });
 
   it("matches query words across fields and ranks the strongest result first", () => {
@@ -155,33 +188,6 @@ describe("searchSettings", () => {
       id: "keybinding-thread.copyReference",
       to: "/settings/keybindings",
     });
-  });
-
-  it("opens Labs search results under All environments", () => {
-    const labsItems = filterAvailableSettingsSearchItems({
-      hasCloudPublicConfig: true,
-      hasEnvironment: true,
-      hasProviderSettingsEnvironment: true,
-      canManageLocalBackend: true,
-      isWslSettingsRowVisible: true,
-      hasThreadAutoSettlement: true,
-      hasPrimaryEnvironment: true,
-      managedTunnelActive: true,
-      hasPeerLinkHost: true,
-      hasFastWorktreeCheckoutEnvironment: true,
-      hasAgentFeedbackEnvironment: true,
-      hasTextGeneratorsEnvironment: true,
-      hasSecretProvidersEnvironment: true,
-    }).filter((item) => item.to === "/settings/labs");
-
-    const blockedInAllScope = labsItems
-      .filter(
-        (item) =>
-          !isSettingsSearchScopeAvailable(getSettingsSearchTargetScope(item.id)!.scope, "all"),
-      )
-      .map((item) => item.id);
-
-    expect(blockedInAllScope).toEqual(["worktree-fast-checkout"]);
   });
 
   it("opens commit and pull request writing targets from project and checkout scopes", () => {

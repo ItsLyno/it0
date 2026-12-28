@@ -1,5 +1,4 @@
 /* oxlint-disable react/no-array-index-key -- Positions identify source rows and columns. */
-import { toTsv } from "@betteroffice/xlsx/headless";
 import { isSignedNumberDisplay, isSignedNumberText } from "@t3tools/client-runtime/signed-number";
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -8,6 +7,7 @@ import { PREVIEW_PAGE_ROWS } from "./largeTextProtocol";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
 import { createPositionMemory, PreviewPositionKey } from "./previewPosition";
+import { toTsv } from "./tsv";
 
 const savedRowPositions = createPositionMemory<{
   position: number | "end";

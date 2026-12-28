@@ -47,6 +47,8 @@ export const VideoTranscript = Schema.Struct({
   language: Schema.NullOr(Schema.String),
   words: Schema.Array(VideoWord),
   pauses: Schema.Array(VideoPause),
+  refined: Schema.optionalKey(Schema.Boolean),
+  refinedVersion: Schema.optionalKey(PositiveInt),
 });
 export type VideoTranscript = typeof VideoTranscript.Type;
 
@@ -93,9 +95,30 @@ const VideoSceneStep = Schema.Union([
   }),
 ]);
 
+const pointsFields = {
+  kind: Schema.Literal("points"),
+  heading: Schema.optionalKey(Schema.String),
+};
+const VideoPoint = Schema.Union([
+  Schema.Struct({
+    text: Schema.String,
+    word: NonNegativeInt.annotate({ description: "Arrives with this word of the segment." }),
+  }),
+  Schema.Struct({
+    text: Schema.String,
+    afterMs: NonNegativeInt.annotate({ description: "Arrives this long after the list does." }),
+  }),
+]);
+
 export const VideoSlotContent = Schema.Union([
   TitleContent,
   StatCardContent,
+  Schema.Struct({
+    ...pointsFields,
+    items: Schema.Array(VideoPoint)
+      .check(Schema.isMinLength(1), Schema.isMaxLength(6))
+      .annotate({ description: "One to six words each, in the order they are said." }),
+  }),
   Schema.Struct({
     ...sceneFields,
     steps: Schema.Array(VideoSceneStep)
@@ -118,7 +141,10 @@ const segmentFields = {
     }),
   ),
   cropCenterXPermille: Schema.optionalKey(
-    Permille.annotate({ description: "Horizontal centre of the 9:16 crop. Default 500." }),
+    Permille.annotate({
+      description:
+        "Where the person is across the source, 0 to 1000: the centre of the crop. Default 500.",
+    }),
   ),
   zoom: Schema.optionalKey(VideoZoom),
   cutout: Schema.optionalKey(
@@ -129,7 +155,7 @@ const segmentFields = {
   ),
   keepPauses: Schema.optionalKey(
     Schema.Boolean.annotate({
-      description: "Pauses over 350 ms are cut down to 140 ms unless this is true.",
+      description: "Long pauses are trimmed to a natural breath unless this is true.",
     }),
   ),
 };
@@ -161,7 +187,9 @@ const Rect = Schema.Struct({
   y: NonNegativeInt,
   width: PositiveInt,
   height: PositiveInt,
-}).annotate({ description: "Output pixels in the 1080x1920 frame." });
+}).annotate({
+  description: "Output pixels: 1080x1920, or 1920x1080 when the format is horizontal.",
+});
 
 const cutawayFields = {
   id: Id,
@@ -174,7 +202,60 @@ const cutawayFields = {
 const slotFields = { id: Id, content: VideoSlotContent };
 const OutputTime = NonNegativeInt.annotate({ description: "Output time." });
 
+export const VideoFormat = Schema.Literals(["vertical", "horizontal"]);
+export type VideoFormat = typeof VideoFormat.Type;
+
+export const VIDEO_FRAMES = {
+  vertical: { width: VIDEO_WIDTH, height: VIDEO_HEIGHT },
+  horizontal: { width: VIDEO_HEIGHT, height: VIDEO_WIDTH },
+} as const satisfies Record<VideoFormat, { width: number; height: number }>;
+
+const GradeFactor = Schema.Number.check(Schema.isBetween({ minimum: 0.5, maximum: 1.5 }));
+const SoundEffect = Schema.Literals(["hit", "whoosh"]);
+const finishFields = {
+  color: Schema.optionalKey(
+    Schema.Struct({
+      mood: TrimmedNonEmptyString.check(Schema.isMaxLength(120)),
+      brightness: GradeFactor,
+      contrast: GradeFactor,
+      saturation: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 2 })),
+      warmth: Schema.Number.check(Schema.isBetween({ minimum: -1, maximum: 1 })),
+    }).annotate({
+      description:
+        "Match the requested mood across all shots. Neutral brightness, contrast and saturation are 1. Warmth runs from -1 (cool) to 1 (warm), neutral 0.",
+    }),
+  ),
+  music: Schema.optionalKey(
+    Schema.Struct({
+      mediaKey: VideoMediaKey,
+      volume: Schema.optionalKey(Fraction),
+    }).annotate({
+      description:
+        "Project audio matching the mood. Loops through the cut and ducks under speech. Default volume 0.28.",
+    }),
+  ),
+};
+
 export const VideoTimelineSpec = Schema.Struct({
+  ...finishFields,
+  sfx: Schema.optionalKey(
+    Schema.Array(
+      Schema.Union([
+        Schema.Struct({ sound: SoundEffect, segment: Id, word: WordIndex }),
+        Schema.Struct({ sound: SoundEffect, startMs: OutputTime }),
+      ]),
+    )
+      .check(Schema.isMaxLength(200))
+      .annotate({
+        description: "Accent a spoken word by its source index or a cut at its output time.",
+      }),
+  ),
+  format: Schema.optionalKey(
+    VideoFormat.annotate({
+      description:
+        "`vertical` 1080x1920 for Shorts, Reels and TikTok (default), `horizontal` 1920x1080 for YouTube.",
+    }),
+  ),
   segments: Schema.Array(Schema.Union([SpokenSegment, SilentSegment])).check(
     Schema.isMinLength(1),
     Schema.isMaxLength(400),
@@ -211,6 +292,9 @@ export const PlacedSegment = Schema.Struct({
   cropCenterXPermille: Permille,
   zoom: VideoZoom,
   cutout: Schema.optionalKey(Schema.Boolean),
+  soundEndMs: Schema.optionalKey(
+    NonNegativeInt.annotate({ description: "Source time; from here the picture is silent." }),
+  ),
 });
 export type PlacedSegment = typeof PlacedSegment.Type;
 
@@ -230,6 +314,10 @@ export const PlacedSlotContent = Schema.Union([
   TitleContent,
   StatCardContent,
   Schema.Struct({
+    ...pointsFields,
+    items: Schema.Array(Schema.Struct({ text: Schema.String, startMs: NonNegativeInt })),
+  }),
+  Schema.Struct({
     ...sceneFields,
     steps: Schema.Array(Schema.Struct({ id: Schema.String, startMs: NonNegativeInt })),
   }),
@@ -245,6 +333,16 @@ export const PlacedSlot = Schema.Struct({
 export type PlacedSlot = typeof PlacedSlot.Type;
 
 export const CompositionTimeline = Schema.Struct({
+  ...finishFields,
+  sfx: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        sound: SoundEffect,
+        startMs: NonNegativeInt,
+        endMs: PositiveInt,
+      }),
+    ),
+  ),
   fps: PositiveInt,
   width: PositiveInt,
   height: PositiveInt,
@@ -310,13 +408,49 @@ export const VideoStory = Schema.Struct({
   }),
   hookKind: VideoHookKind,
   hookScore: PositiveInt.check(Schema.isLessThanOrEqualTo(10)).annotate({
-    description: "1-10, judged as a stranger scrolling a feed. Score honestly.",
+    description:
+      "1-10, judged as a stranger scrolling a feed. At most 4 when it needs explaining or is a common saying.",
   }),
   hookReason: StoryText.annotate({
     description: "Why this opening holds, or where it is weak, in one sentence for the user.",
   }),
 });
 export type VideoStory = typeof VideoStory.Type;
+
+export const VideoStyleId = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^[a-z0-9][a-z0-9_-]*$/u),
+);
+
+export const VideoStyleCategory = Schema.Literals(["youtube", "talking-head", "shorts", "learned"]);
+export type VideoStyleCategory = typeof VideoStyleCategory.Type;
+
+export const VideoStyleInfo = Schema.Struct({
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(60)),
+  category: VideoStyleCategory,
+  format: VideoFormat.annotate({
+    description: "The format it was drawn for; every style works in both.",
+  }),
+  summary: TrimmedNonEmptyString.check(Schema.isMaxLength(300)),
+  posterMs: NonNegativeInt,
+  styleCoords: Schema.optionalKey(StyleCoords),
+});
+export type VideoStyleInfo = typeof VideoStyleInfo.Type;
+
+export const VideoStyle = Schema.Struct({ id: VideoStyleId, ...VideoStyleInfo.fields });
+export type VideoStyle = typeof VideoStyle.Type;
+
+export const VideoStyleView = Schema.Struct({
+  ...VideoStyle.fields,
+  posterUrl: Schema.NullOr(Schema.String),
+  clipUrl: Schema.NullOr(Schema.String),
+});
+export type VideoStyleView = typeof VideoStyleView.Type;
+
+export const VideoStyleList = Schema.Struct({ styles: Schema.Array(VideoStyleView) });
+export type VideoStyleList = typeof VideoStyleList.Type;
+
+export const VideoStyleInput = Schema.Struct({ id: VideoStyleId });
 
 export const VideoVersionMeta = Schema.Struct({
   version: PositiveInt,
@@ -329,6 +463,7 @@ export const VideoVersionMeta = Schema.Struct({
   lookSha: Sha256,
   designSha: Sha256,
   styleCoords: Schema.NullOr(StyleCoords),
+  style: Schema.NullOr(VideoStyleId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   createdAt: IsoDateTime,
   summary: VersionSummary,
 });
@@ -405,10 +540,15 @@ export const VideoMediaInput = Schema.Struct({
   mediaKey: VideoMediaKey,
 });
 
+export const VideoMediaFileName = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(255),
+  Schema.isPattern(/^(?!\.)[^/\\]+$/u),
+);
+
 export const VideoMoveMediaInput = Schema.Struct({
   ...VideoMediaInput.fields,
-  /** Null takes the file out of the project, into `.studio/trash`. */
   folder: Schema.NullOr(VideoMediaFolder),
+  name: Schema.optionalKey(VideoMediaFileName),
 });
 
 export const VideoProject = Schema.Struct({
@@ -451,7 +591,7 @@ export type VideoMarkResult = typeof VideoMarkResult.Type;
 export const VideoImportInput = Schema.Struct({
   ...VideoFolderInput.fields,
   folder: VideoMediaFolder,
-  name: TrimmedNonEmptyString.check(Schema.isMaxLength(255), Schema.isPattern(/^(?!\.)[^/\\]+$/u)),
+  name: VideoMediaFileName,
   sizeBytes: PositiveInt,
 });
 export type VideoImportInput = typeof VideoImportInput.Type;

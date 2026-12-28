@@ -12,6 +12,19 @@
   --border: light-dark(#d4d4d8, #393939);
   --accent: light-dark(oklch(0.488 0.217 264), oklch(0.571 0.21 264));
   --warning: light-dark(#92400e, #fbbf24);
+  --noir-gap-xs: 4px;
+  --noir-gap-sm: 8px;
+  --noir-gap-md: 16px;
+  --noir-gap-lg: 24px;
+  --noir-radius-xs: 8px;
+  --noir-radius-sm: 12px;
+  --noir-radius-md: 16px;
+  --noir-radius-lg: 20px;
+  --noir-radius-card: 16px;
+  --noir-radius-button: 20px;
+  --noir-radius-input: 14px;
+  --noir-radius-modal: 24px;
+  --noir-shadow-sm: light-dark(0 1px 2px rgba(9, 9, 11, 0.05), 0 1px 2px rgba(0, 0, 0, 0.5));
 }
 * {
   box-sizing: border-box;
@@ -31,20 +44,21 @@ h1 {
 }
 input,
 button {
-  height: 34px;
+  height: 36px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--noir-radius-input);
   background: light-dark(white, #1c1c1c);
   color: inherit;
   font: inherit;
-  box-shadow: 0 1px 2px #0000000a;
+  box-shadow: var(--noir-shadow-sm);
 }
 button {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 0 12px;
+  gap: var(--noir-gap-sm);
+  padding: 0 var(--noir-gap-md);
+  border-radius: var(--noir-radius-button);
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
