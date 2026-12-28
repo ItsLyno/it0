@@ -15,7 +15,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as ProcessRunner from "../processRunner.ts";
 import * as Ffmpeg from "./Ffmpeg.ts";
 import type { IngestedMedia } from "./VideoMedia.ts";
-import { runtimeDirectory } from "./runtimeDirectory.ts";
+import { bundledVideoDirectory, runtimeDirectory } from "./runtimeDirectory.ts";
 
 const RANGE_STEP_MS = 1_000;
 const JOIN_WITHIN_MS = 1_000;
@@ -70,6 +70,7 @@ const make = Effect.gen(function* () {
   const ffmpeg = yield* Ffmpeg.Ffmpeg;
   const platform = yield* HostProcess.Platform;
   const directory = yield* runtimeDirectory;
+  const bundled = yield* bundledVideoDirectory;
   const oneAtATime = yield* Semaphore.make(1);
 
   const exec = Effect.fn("PersonCutout.exec")(function* (
@@ -107,6 +108,7 @@ const make = Effect.gen(function* () {
           "People can be cut out of the background only on a Mac. Leave out cutout and scenes behind the person.",
       });
     }
+    if (bundled) return path.join(bundled, "bin", "person-matte");
     if (directory === undefined) {
       return yield* new VideoError({
         code: "tool_missing",

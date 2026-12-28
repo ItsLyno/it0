@@ -4,7 +4,10 @@ import * as NodePath from "node:path";
 import { renderClip, renderFrames } from "./styleDemo.mjs";
 
 const AT_ONCE = 3;
-const root = NodePath.resolve(import.meta.dirname, "..");
+const bundled = process.env.T3CODE_DESKTOP_VIDEO_RUNTIME;
+const root = bundled
+  ? NodePath.join(bundled, "assets.asar")
+  : NodePath.resolve(import.meta.dirname, "..");
 const library = NodePath.join(root, "styles");
 const [mode, ...asked] = process.argv.slice(2);
 const report = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);

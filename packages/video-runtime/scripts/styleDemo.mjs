@@ -57,12 +57,14 @@ function run(command, args) {
   });
 }
 
-const ffmpeg = (...args) => run("ffmpeg", ["-v", "error", "-nostdin", "-y", ...args]);
+const ffmpeg = (...args) =>
+  run(process.env.T3CODE_VIDEO_FFMPEG ?? "ffmpeg", ["-v", "error", "-nostdin", "-y", ...args]);
 
 async function render(root, work, job) {
   const file = NodePath.join(work, "job.json");
   NodeFS.writeFileSync(file, JSON.stringify(job));
-  await run(process.execPath, [NodePath.join(root, "scripts", "render.mjs"), file]);
+  const scriptsRoot = process.env.T3CODE_DESKTOP_VIDEO_RUNTIME ?? root;
+  await run(process.execPath, [NodePath.join(scriptsRoot, "scripts", "render.mjs"), file]);
 }
 
 const readStyle = (folder) =>

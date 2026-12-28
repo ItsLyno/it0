@@ -20,9 +20,10 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ProcessRunner from "../processRunner.ts";
+import * as ServerConfig from "../config.ts";
 import * as Ffmpeg from "./Ffmpeg.ts";
 import type { PeopleClips } from "./PersonCutout.ts";
-import { runtimeDirectory } from "./runtimeDirectory.ts";
+import { bundledVideoDirectory, bundledVideoTool, runtimeDirectory } from "./runtimeDirectory.ts";
 import * as VideoMedia from "./VideoMedia.ts";
 
 type LocalMedia = Record<string, Omit<MediaFile, "url"> & { readonly path: string }>;
@@ -83,6 +84,9 @@ const make = Effect.gen(function* () {
   const oneBuild = yield* Semaphore.make(1);
   const oneRender = yield* Semaphore.make(1);
   const directory = yield* runtimeDirectory;
+  const bundled = yield* bundledVideoDirectory;
+  const ffmpegPath = yield* bundledVideoTool("ffmpeg");
+  const { stateDir } = yield* ServerConfig.ServerConfig;
 
   const runScript = Effect.fn("VideoRenderer.runScript")(function* (
     script: string,
@@ -96,7 +100,12 @@ const make = Effect.gen(function* () {
       .run({
         command: node,
         args: [script, ...args],
-        env: { ELECTRON_RUN_AS_NODE: "1" },
+        env: {
+          ELECTRON_RUN_AS_NODE: "1",
+          T3CODE_DESKTOP_VIDEO_RUNTIME: bundled,
+          T3CODE_VIDEO_FFMPEG: ffmpegPath,
+          T3CODE_VIDEO_ENGINE_CACHE: bundled ? path.join(stateDir, "video-engine") : undefined,
+        },
         timeout: "2 hours",
         outputMode: "truncate",
         onStdoutChunk: (chunk) => {
@@ -132,7 +141,9 @@ const make = Effect.gen(function* () {
         message: "Video rendering needs an it0base source checkout; this build has no renderer.",
       });
     }
-    yield* oneBuild.withPermits(1)(runScript(path.join(directory, "scripts", "build.mjs"), []));
+    if (!bundled) {
+      yield* oneBuild.withPermits(1)(runScript(path.join(directory, "scripts", "build.mjs"), []));
+    }
     return directory;
   }).pipe(Effect.withSpan("VideoRenderer.runtime"));
 
@@ -147,7 +158,11 @@ const make = Effect.gen(function* () {
       const jobFile = path.join(directory, "job.json");
       const encoded = yield* encodeJob(job).pipe(Effect.orDie);
       yield* fileSystem.writeFileString(jobFile, encoded);
-      yield* runScript(path.join(runtimeDirectory, "scripts", "render.mjs"), [jobFile], onProgress);
+      yield* runScript(
+        path.join(bundled ?? runtimeDirectory, "scripts", "render.mjs"),
+        [jobFile],
+        onProgress,
+      );
     },
     Effect.scoped,
     Effect.catchTags({
@@ -398,7 +413,7 @@ const make = Effect.gen(function* () {
   const drawStyle: VideoRenderer["Service"]["drawStyle"] = Effect.fn("VideoRenderer.drawStyle")(
     function* (folder, what) {
       const directory = yield* runtime;
-      yield* runScript(path.join(directory, "scripts", "styles.mjs"), [what, folder]);
+      yield* runScript(path.join(bundled ?? directory, "scripts", "styles.mjs"), [what, folder]);
     },
   );
 

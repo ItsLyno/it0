@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { bundledVideoTool } from "./runtimeDirectory.ts";
 
 const TARGET_LUFS = -14;
 const MAX_GAIN_DB = 24;
@@ -53,6 +54,10 @@ export class Ffmpeg extends Context.Service<
 
 const make = Effect.gen(function* () {
   const runner = yield* ProcessRunner.ProcessRunner;
+  const executables = {
+    ffmpeg: (yield* bundledVideoTool("ffmpeg")) ?? "ffmpeg",
+    ffprobe: (yield* bundledVideoTool("ffprobe")) ?? "ffprobe",
+  };
 
   const spawn = Effect.fn("Ffmpeg.spawn")(function* (
     command: "ffmpeg" | "ffprobe",
@@ -60,7 +65,7 @@ const make = Effect.gen(function* () {
   ) {
     const result = yield* runner
       .run({
-        command,
+        command: executables[command],
         args,
         timeout: "2 hours",
         outputMode: "truncate",

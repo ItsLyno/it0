@@ -1,4 +1,6 @@
 import { VideoError, type VideoFormat } from "@t3tools/contracts/video";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { resolveCommandPath } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -11,6 +13,7 @@ import * as Path from "effect/Path";
 import * as ProcessRunner from "../processRunner.ts";
 import * as Ffmpeg from "./Ffmpeg.ts";
 import { colorsOf, downloadProblem, sceneCuts, sheetTimes, stripStarts } from "./reference.ts";
+import { bundledVideoTool } from "./runtimeDirectory.ts";
 import { unusedFile } from "./unusedFile.ts";
 
 const STUDIED_SECONDS = 180;
@@ -50,6 +53,9 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const runner = yield* ProcessRunner.ProcessRunner;
   const ffmpeg = yield* Ffmpeg.Ffmpeg;
+  const bundledDownloader = yield* bundledVideoTool("yt-dlp");
+  const ffmpegPath = yield* bundledVideoTool("ffmpeg");
+  const executable = yield* HostProcess.ExecutablePath;
   const downloading = yield* FiberMap.make<string, string, VideoError>();
   const downloaded = new Map<string, string>();
 
@@ -58,11 +64,19 @@ const make = Effect.gen(function* () {
       const target = path.join(root, "media", "copy-this");
       yield* fileSystem.makeDirectory(target, { recursive: true });
       const work = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-video-reference-" });
+      const command = bundledDownloader
+        ? ((yield* resolveCommandPath("yt-dlp").pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          )) ?? bundledDownloader)
+        : "yt-dlp";
       const result = yield* runner
         .run({
-          command: "yt-dlp",
+          command,
           args: [
             "--ignore-config",
+            ...(ffmpegPath ? ["--ffmpeg-location", path.dirname(ffmpegPath)] : []),
+            ...(bundledDownloader ? ["--js-runtimes", `node:${executable}`] : []),
             "--no-playlist",
             "--no-progress",
             "--windows-filenames",

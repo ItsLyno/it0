@@ -16,6 +16,7 @@ import {
   type VideoVersion,
 } from "@t3tools/contracts/video";
 import { checkDesign, compileLook } from "@t3tools/video-runtime/loader";
+import { bundledVideoDirectory } from "./runtimeDirectory.ts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -818,7 +819,9 @@ const make = Effect.gen(function* () {
     FiberMap.remove(exporting, exportKey(place, version));
 
   const guide = Effect.all([
-    runtimeSource("..", "..", "skills", "video-editor", "SKILL.md"),
+    Effect.flatMap(bundledVideoDirectory, (bundled) =>
+      runtimeSource(...(bundled ? [] : ["..", ".."]), "skills", "video-editor", "SKILL.md"),
+    ),
     runtimeSource("src", "kit", "REFERENCE.md"),
     runtimeSource("src", "kit", "DESIGN_REFERENCE.md"),
   ]).pipe(

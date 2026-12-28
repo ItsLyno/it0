@@ -9,8 +9,49 @@ import {
   selectComposition,
 } from "@remotion/renderer";
 
-const serveUrl = NodePath.resolve(import.meta.dirname, "../dist/site");
+const bundled = process.env.T3CODE_DESKTOP_VIDEO_RUNTIME;
+const root = bundled
+  ? NodePath.join(bundled, "assets.asar")
+  : NodePath.resolve(import.meta.dirname, "..");
+const serveUrl = NodePath.join(root, "dist", "site");
 const report = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
+
+function copyTree(source, target) {
+  NodeFS.mkdirSync(target, { recursive: true });
+  for (const entry of NodeFS.readdirSync(source, { withFileTypes: true })) {
+    const from = NodePath.join(source, entry.name);
+    const to = NodePath.join(target, entry.name);
+    if (entry.isDirectory()) copyTree(from, to);
+    else NodeFS.copyFileSync(from, to);
+  }
+}
+
+function engineDirectory() {
+  const engine = NodePath.join(bundled, "engine");
+  if (NodeFS.existsSync(NodePath.join(engine, "browser"))) return engine;
+
+  const archive = NodeFS.readdirSync(engine).find((file) => /^engine-[a-f0-9]+\.asar$/u.test(file));
+  if (!archive) throw new Error("The video renderer's Windows engine is missing.");
+  const cache = process.env.T3CODE_VIDEO_ENGINE_CACHE;
+  const installed = NodePath.join(cache, NodePath.basename(archive, ".asar"));
+  if (NodeFS.existsSync(installed)) return installed;
+
+  NodeFS.mkdirSync(cache, { recursive: true });
+  const staging = NodeFS.mkdtempSync(NodePath.join(cache, "part-"));
+  try {
+    for (const component of ["browser", "compositor"]) {
+      copyTree(NodePath.join(engine, archive, component), NodePath.join(staging, component));
+    }
+    try {
+      NodeFS.renameSync(staging, installed);
+    } catch (error) {
+      if (!NodeFS.existsSync(installed)) throw error;
+    }
+  } finally {
+    NodeFS.rmSync(staging, { recursive: true, force: true });
+  }
+  return installed;
+}
 
 const STILL_SCALE = 0.5;
 const STILLS_AT_ONCE = 4;
@@ -55,9 +96,21 @@ const stop = async () => {
 process.on("SIGTERM", () => void stop().finally(() => process.exit(143)));
 
 try {
-  await ensureBrowser({ logLevel: "error" });
-  browser = await openBrowser("chrome", { logLevel: "error" });
-  const shared = { serveUrl, puppeteerInstance: browser, logLevel: "error" };
+  const engine = bundled ? engineDirectory() : undefined;
+  if (!engine) await ensureBrowser({ logLevel: "error" });
+  const browserPath = engine && NodePath.join(engine, "browser", "chrome-headless-shell");
+  browser = await openBrowser("chrome", {
+    logLevel: "error",
+    ...(browserPath
+      ? { browserExecutable: NodeFS.existsSync(browserPath) ? browserPath : `${browserPath}.exe` }
+      : {}),
+  });
+  const shared = {
+    serveUrl,
+    puppeteerInstance: browser,
+    logLevel: "error",
+    ...(engine ? { binariesDirectory: NodePath.join(engine, "compositor") } : {}),
+  };
   const inputProps = { ...shown, media: served(job.media ?? {}) };
   const composition = await selectComposition({ ...shared, id: "look", inputProps });
   if (job.stills) {

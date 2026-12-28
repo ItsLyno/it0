@@ -25,6 +25,7 @@ const stamp = sourceStamp();
 const built = NodeFS.existsSync(stampFile) ? NodeFS.readFileSync(stampFile, "utf8") : "";
 if (built !== stamp) {
   NodeFS.mkdirSync(dist, { recursive: true });
+  NodeFS.rmSync(NodePath.join(dist, "site"), { recursive: true, force: true });
   await Promise.all([
     esbuild.build({
       entryPoints: [NodePath.join(root, "src/preview/main.tsx")],
@@ -39,8 +40,34 @@ if (built !== stamp) {
     bundle({
       entryPoint: NodePath.join(root, "src/entry.tsx"),
       outDir: NodePath.join(dist, "site"),
+      webpackOverride: (config) => ({ ...config, devtool: false }),
       onProgress: () => {},
     }),
   ]);
+  const siteBundle = NodePath.join(dist, "site", "bundle.js");
+  NodeFS.writeFileSync(
+    siteBundle,
+    NodeFS.readFileSync(siteBundle, "utf8").replace(/^\/\/[#@] ?sourceMappingURL=.*$/gm, ""),
+  );
   NodeFS.writeFileSync(stampFile, stamp);
+}
+
+const [, , desktopScripts] = process.argv;
+if (desktopScripts) {
+  await esbuild.build({
+    entryPoints: [
+      NodePath.join(root, "scripts/render.mjs"),
+      NodePath.join(root, "scripts/styles.mjs"),
+    ],
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node22",
+    outdir: desktopScripts,
+    outExtension: { ".js": ".mjs" },
+    external: ["bufferutil", "utf-8-validate"],
+    banner: {
+      js: 'import {createRequire as createNodeRequire} from "node:module"; const require = createNodeRequire(import.meta.url);',
+    },
+  });
 }
