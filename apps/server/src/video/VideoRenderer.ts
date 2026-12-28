@@ -65,6 +65,11 @@ export class VideoRenderer extends Context.Service<
       target: string,
       onProgress: (progress: number) => void,
     ) => Effect.Effect<void, VideoError>;
+    /** Draws the style in a folder on the demo clip, into the same folder. */
+    readonly drawStyle: (
+      folder: string,
+      what: "frames" | "clip",
+    ) => Effect.Effect<void, VideoError>;
   }
 >()("t3/video/VideoRenderer") {}
 
@@ -124,7 +129,7 @@ const make = Effect.gen(function* () {
     if (directory === undefined) {
       return yield* new VideoError({
         code: "tool_missing",
-        message: "Video rendering needs a T3 Code source checkout; this build has no renderer.",
+        message: "Video rendering needs an it0base source checkout; this build has no renderer.",
       });
     }
     yield* oneBuild.withPermits(1)(runScript(path.join(directory, "scripts", "build.mjs"), []));
@@ -248,15 +253,40 @@ const make = Effect.gen(function* () {
     directory: string,
   ) {
     const { segments, cutaways } = version.timeline;
+    const toFrame = (ms: number) => Math.round((ms * VIDEO_FPS) / 1_000);
     const clips = [
-      ...segments.map((segment) => ({
-        key: segmentClipKey(segment),
-        mediaKey: segment.mediaKey,
-        startMs: segment.sourceStartMs,
-        durationMs: segment.sourceEndMs - segment.sourceStartMs,
-        zoom: segment.zoom,
-        sound: true,
-      })),
+      ...segments.map((segment, index) => {
+        const previous = segments[index - 1];
+        const next = segments[index + 1];
+        const fromFrame = toFrame(segment.atMs);
+        const endFrame = Math.max(
+          fromFrame + 1,
+          toFrame(segment.atMs + segment.sourceEndMs - segment.sourceStartMs),
+        );
+        const durationMs = Math.round(((endFrame - fromFrame) * 1_000) / VIDEO_FPS);
+        const fadeIn = !(
+          previous !== undefined &&
+          previous.mediaKey === segment.mediaKey &&
+          previous.sourceEndMs === segment.sourceStartMs
+        );
+        const fadeOut = !(
+          next !== undefined &&
+          next.mediaKey === segment.mediaKey &&
+          segment.sourceEndMs === next.sourceStartMs
+        );
+        return {
+          key: segmentClipKey(segment),
+          mediaKey: segment.mediaKey,
+          startMs: segment.sourceStartMs,
+          durationMs,
+          zoom: segment.zoom,
+          sound: true,
+          soundMs:
+            (segment.soundEndMs ?? segment.sourceStartMs + durationMs) - segment.sourceStartMs,
+          fadeIn,
+          fadeOut,
+        };
+      }),
       ...cutaways.map((cutaway) => ({
         key: cutawayClipKey(cutaway),
         mediaKey: cutaway.mediaKey,
@@ -264,6 +294,9 @@ const make = Effect.gen(function* () {
         durationMs: cutaway.endMs - cutaway.startMs,
         zoom: cutaway.zoom,
         sound: false,
+        soundMs: 0,
+        fadeIn: false,
+        fadeOut: false,
       })),
     ];
     const prepared = yield* Effect.forEach(
@@ -286,6 +319,9 @@ const make = Effect.gen(function* () {
           durationMs: clip.durationMs,
           maxZoom: Math.max(clip.zoom.fromPermille, clip.zoom.toPermille) / 1_000,
           sound: clip.sound,
+          soundMs: clip.soundMs,
+          fadeIn: clip.fadeIn,
+          fadeOut: clip.fadeOut,
           target,
         });
         return [
@@ -301,7 +337,18 @@ const make = Effect.gen(function* () {
         ? [[personClipKey(segment), { ...person, kind: "video" as const }] as const]
         : [];
     });
-    return Object.fromEntries([...prepared, ...people]) satisfies LocalMedia;
+    const files: LocalMedia = Object.fromEntries([...prepared, ...people]);
+    const music = version.timeline.music;
+    if (music) {
+      const source = version.media.get(music.mediaKey);
+      if (!source)
+        return yield* new VideoError({
+          code: "not_found",
+          message: `${music.mediaKey} is not ingested.`,
+        });
+      files[music.mediaKey] = { path: source.previewFile, kind: "audio" };
+    }
+    return files;
   });
 
   const renderVideo: VideoRenderer["Service"]["renderVideo"] = Effect.fn(
@@ -348,7 +395,14 @@ const make = Effect.gen(function* () {
     oneRender.withPermits(1),
   );
 
-  return VideoRenderer.of({ runtime, renderStills, renderVideo });
+  const drawStyle: VideoRenderer["Service"]["drawStyle"] = Effect.fn("VideoRenderer.drawStyle")(
+    function* (folder, what) {
+      const directory = yield* runtime;
+      yield* runScript(path.join(directory, "scripts", "styles.mjs"), [what, folder]);
+    },
+  );
+
+  return VideoRenderer.of({ runtime, renderStills, renderVideo, drawStyle });
 });
 
 export const layer = Layer.effect(VideoRenderer, make);

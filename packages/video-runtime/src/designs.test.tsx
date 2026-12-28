@@ -1,103 +1,89 @@
 import { afterEach, expect, test } from "vite-plus/test";
 import { Thumbnail } from "@remotion/player";
 import { cleanup, render, screen } from "@testing-library/react";
-import * as React from "react";
-import * as jsxRuntime from "react/jsx-runtime";
-import * as remotion from "remotion";
-import { emptyTimeline, speech } from "./fixtures.ts";
-import * as kit from "./kit/index.ts";
-import { checkDesign } from "./loader.ts";
-import { loadDesign, type DesignModule } from "./loadModule.ts";
+import DEMO from "../styles/demo/timeline.json";
+import { LookFrame } from "./LookFrame.tsx";
 import BOLD_CREATOR from "../designs/bold_creator.tsx?raw";
-import EDITORIAL from "../designs/editorial.tsx?raw";
-import MINIMAL_TECH from "../designs/minimal_tech.tsx?raw";
+import DEFAULT_LOOK from "../looks/default.tsx?raw";
 
-const FPS = 30;
+const raw = (files: Record<string, unknown>) =>
+  new Map(Object.entries(files).map(([path, text]) => [path.split("/")[2] ?? "", String(text)]));
+const designs = raw(
+  import.meta.glob("../styles/*/design.tsx", { query: "?raw", import: "default", eager: true }),
+);
+const looks = raw(
+  import.meta.glob("../styles/*/look.tsx", { query: "?raw", import: "default", eager: true }),
+);
+const infos = raw(
+  import.meta.glob("../styles/*/style.json", { query: "?raw", import: "default", eager: true }),
+);
+const guides = raw(
+  import.meta.glob("../styles/*/guide.md", { query: "?raw", import: "default", eager: true }),
+);
+
+const FRAMES = {
+  vertical: { width: 1080, height: 1920 },
+  horizontal: { width: 1920, height: 1080 },
+};
 
 afterEach(cleanup);
-const MODULES = { react: React, "react/jsx-runtime": jsxRuntime, remotion, "@studio/kit": kit };
 
-type Theme = { textPrimary: string; accent: string; display: string; body: string };
-
-const DESIGNS: Array<[string, string, Theme]> = [
-  [
-    "bold_creator",
-    BOLD_CREATOR,
-    { textPrimary: "#FFFFFF", accent: "#FF5A1F", display: "Unbounded", body: "Onest" },
-  ],
-  [
-    "editorial",
-    EDITORIAL,
-    { textPrimary: "#FAFAFA", accent: "#E8C468", display: "Playfair Display", body: "Onest" },
-  ],
-  [
-    "minimal_tech",
-    MINIMAL_TECH,
-    { textPrimary: "#F5F7FA", accent: "#4F8CFF", display: "Onest", body: "Onest" },
-  ],
-];
-
-function load(source: string): DesignModule {
-  const checked = checkDesign(source);
-  if (!checked.ok) throw new Error(checked.error);
-  return loadDesign(checked.code, MODULES);
-}
-
-function css(color: string): string {
-  const probe = document.createElement("div");
-  probe.style.color = color;
-  return probe.style.color;
-}
-
-function show(design: DesignModule, atMs: number) {
-  const timeline = { ...emptyTimeline(3000), words: speech };
-  const Frame = () => (
-    <kit.LookProvider value={{ timeline, media: {} }}>
-      <design.Captions />
-      <design.Title text="Почему?" timeMs={atMs} durationMs={2000} />
-      <design.StatCard value="3×" label="рост выручки" timeMs={atMs} durationMs={2000} />
-    </kit.LookProvider>
-  );
+function show(
+  { source, design }: { source: string; design: string },
+  format: keyof typeof FRAMES,
+  atMs: number,
+  cutout = true,
+) {
+  const segment = {
+    id: "demo",
+    mediaKey: "media/main/demo.mp4" as never,
+    sourceStartMs: 0,
+    sourceEndMs: DEMO.durationMs,
+    atMs: 0,
+    cropCenterXPermille: 500,
+    zoom: { fromPermille: 1000, toPermille: 1000 },
+    cutout,
+  };
+  const timeline = { ...DEMO, ...FRAMES[format], segments: [segment] } as never;
   render(
     <Thumbnail
-      component={Frame}
-      frameToDisplay={Math.round((atMs * FPS) / 1000)}
-      durationInFrames={90}
-      fps={FPS}
-      compositionWidth={1080}
-      compositionHeight={1920}
+      component={LookFrame}
+      inputProps={{ source, design, timeline, media: {} }}
+      frameToDisplay={Math.round((atMs * DEMO.fps) / 1000)}
+      durationInFrames={306}
+      fps={DEMO.fps}
+      compositionWidth={FRAMES[format].width}
+      compositionHeight={FRAMES[format].height}
+      errorFallback={({ error }) => <p role="alert">{error.message}</p>}
     />,
   );
+  expect(screen.queryByRole("alert")?.textContent).toBeUndefined();
+  return (document.body.textContent ?? "").toLowerCase().replaceAll(/\s+/gu, "");
 }
 
-test.each(DESIGNS)("the built-in %s design passes the design check", (_, source) => {
-  expect(checkDesign(source)).toMatchObject({ ok: true });
+test("every style of the catalog has its parts", () => {
+  expect(designs.size).toBe(26);
+  for (const files of [looks, infos, guides]) {
+    expect([...files.keys()].toSorted()).toEqual([...designs.keys()].toSorted());
+  }
 });
 
-test.each(DESIGNS)(
-  "the built-in %s design draws with the colours and fonts of its theme",
-  (_, source, theme) => {
-    const design = load(source);
+test.each([...designs.keys()])("the %s style draws a title, a number and a list", (id) => {
+  const style = { source: looks.get(id) ?? "", design: designs.get(id) ?? "" };
+  for (const format of ["vertical", "horizontal"] as const) {
+    expect(show(style, format, 0)).toContain("молча");
+    cleanup();
+    expect(show(style, format, 1300, false)).toContain("молча");
+    cleanup();
+    expect(show(style, format, 4700)).toContain("200");
+    cleanup();
+    expect(show(style, format, 9800)).toContain("забываем");
+    cleanup();
+  }
+});
 
-    show(design, 700);
-
-    const title = screen.getByText(/Почему\?/i);
-    expect(title.style.color).toBe(css(theme.textPrimary));
-    expect(title.parentElement?.style.fontFamily).toContain(theme.display);
-    expect(screen.getByText("3×").style.color).toBe(css(theme.accent));
-    expect(
-      screen.getByText(/трёх/i).closest<HTMLElement>("[style*=font-family]")?.style.fontFamily,
-    ).toContain(theme.body);
-    expect(design.tokens.colors.accent).toBe(theme.accent);
-    expect(design.tokens.fonts).toEqual({ display: theme.display, body: theme.body });
-  },
-);
-
-test.each(DESIGNS)(
-  "the %s title is solid from its first frame, which is the cover",
-  (_, source) => {
-    show(load(source), 0);
-
-    expect(screen.getByText(/Почему\?/i).parentElement?.style.opacity).toBe("1");
-  },
-);
+test("the plain design of rough cuts shows its captions", () => {
+  expect(show({ source: DEFAULT_LOOK, design: BOLD_CREATOR }, "vertical", 3000)).toContain(
+    "спросили",
+  );
+});

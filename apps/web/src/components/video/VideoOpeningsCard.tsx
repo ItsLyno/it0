@@ -1,7 +1,7 @@
 import { videoFinishRequest } from "@t3tools/client-runtime/video-stage";
 import type { VideoHookKind, VideoVersionMeta } from "@t3tools/contracts/video";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -19,6 +19,8 @@ export function VideoOpeningsCard(props: {
   readonly choices: ReadonlyArray<VideoVersionMeta>;
   readonly shown: number;
   readonly canSend: boolean;
+  readonly style: ReactNode;
+  readonly chosenStyle: string | null;
   readonly onSelect: (version: number) => void;
   readonly onSend: (text: string) => Promise<void>;
 }) {
@@ -28,7 +30,7 @@ export function VideoOpeningsCard(props: {
   const chosen = choices.find(({ version }) => version === props.shown)?.version ?? null;
   const send = async (version: number) => {
     setSending(true);
-    await props.onSend(videoFinishRequest(version)).catch(() => undefined);
+    await props.onSend(videoFinishRequest(version, props.chosenStyle)).catch(() => undefined);
     setSending(false);
   };
   return (
@@ -53,7 +55,8 @@ export function VideoOpeningsCard(props: {
           <Opening key={choice.version} choice={choice} />
         ))}
       </RadioGroup>
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="me-auto min-w-0">{props.style}</div>
         <Button
           size="sm"
           disabled={chosen === null || sending || !props.canSend}

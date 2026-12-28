@@ -1,0 +1,11 @@
+{
+  "name": "Garnet",
+  "category": "talking-head",
+  "format": "vertical",
+  "summary": "A dark red studio with a smoked glass screen, a ruby trace and a moving gold point.",
+  "posterMs": 1300,
+  "styleCoords": {
+    "pace": 0.36,
+    "effects": 0.6
+  }
+}

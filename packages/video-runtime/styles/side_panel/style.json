@@ -1,0 +1,7 @@
+{
+  "name": "Side Panel",
+  "category": "youtube",
+  "format": "horizontal",
+  "summary": "A quiet notes column that stays beside the speaker for the whole video and keeps the outline in view.",
+  "posterMs": 1300
+}

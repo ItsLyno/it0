@@ -5,9 +5,10 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { editorial, emptyTimeline, speech } from "./fixtures.ts";
 import type { MediaFile } from "./kit/index.ts";
 import { compileLook } from "./loader.ts";
+import { musicGain } from "./kit/Sound.tsx";
 import { LookFrame } from "./LookFrame.tsx";
 import DEFAULT_LOOK from "../looks/default.tsx?raw";
-import EDITORIAL_DESIGN from "../designs/editorial.tsx?raw";
+import EDITORIAL_DESIGN from "./editorialDesign.tsx?raw";
 
 const FPS = 30;
 
@@ -173,4 +174,27 @@ test("a framed cutaway gets a border in the surface colour and a fullscreen one 
     media,
   );
   expect(bordered(full)).toHaveLength(0);
+});
+
+test("the shot grade leaves the captions in their own palette", () => {
+  const clip = segment("still", 0, 3000);
+  const container = show(
+    {
+      ...spoken,
+      segments: [clip],
+      color: { mood: "cool", brightness: 1.1, contrast: 1.2, saturation: 0.8, warmth: -0.3 },
+    },
+    700,
+    { [clip.mediaKey]: { kind: "image", url: "still.png" } },
+  );
+  expect(container.querySelector("img")?.style.filter).toContain("saturate(0.8)");
+  expect(screen.getByText("трёх").closest('[style*="saturate"]')).toBeNull();
+});
+
+test("music ducks before speech, holds through word gaps and rises between phrases", () => {
+  const gain = (ms: number) => musicGain(speech, ms, 3000);
+  expect(gain(620)).toBeLessThan(gain(2000));
+  expect(gain(610)).toEqual(gain(620));
+  expect(gain(2360)).toBeLessThan(gain(2000));
+  expect(gain(3000)).toBe(0);
 });

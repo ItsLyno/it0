@@ -1,0 +1,11 @@
+{
+  "name": "Parallax",
+  "category": "talking-head",
+  "format": "vertical",
+  "summary": "A silver headline and dial behind the speaker give way to a full-screen data scene and a timed progress rail.",
+  "posterMs": 1300,
+  "styleCoords": {
+    "pace": 0.61,
+    "effects": 0.74
+  }
+}

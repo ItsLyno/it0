@@ -4,6 +4,7 @@ import { useMemo, type ComponentType } from "react";
 import * as jsxRuntime from "react/jsx-runtime";
 import * as remotion from "remotion";
 import * as kit from "./kit/index.ts";
+import { Soundtrack } from "./kit/Sound.tsx";
 import { LookProvider } from "./kit/index.ts";
 import { checkDesign, compileLook, DESIGN_MODULE } from "./loader.ts";
 import { loadDesign, loadLook } from "./loadModule.ts";
@@ -25,7 +26,12 @@ function componentOf(source: string, design: string): ComponentType {
 export function LookFrame({ source, design, timeline, media }: ShownVersion) {
   const look = useMemo(() => React.createElement(componentOf(source, design)), [source, design]);
   const value = useMemo(() => ({ timeline, media }), [timeline, media]);
-  return <LookProvider value={value}>{look}</LookProvider>;
+  return (
+    <LookProvider value={value}>
+      {look}
+      <Soundtrack />
+    </LookProvider>
+  );
 }
 
 export function framesOf({ durationMs, fps }: Pick<CompositionTimeline, "durationMs" | "fps">) {

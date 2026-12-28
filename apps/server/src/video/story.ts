@@ -2,7 +2,7 @@ import type { VideoStage, VideoTimelineSpec } from "@t3tools/contracts/video";
 
 import type { Shot } from "./timeline.ts";
 
-const HOOK_LANDS_WITHIN_MS = 4_000;
+const HOOK_LANDS_WITHIN_MS = 6_000;
 const ORDER = ["hook", "body", "payoff"] as const;
 
 type Cut = { readonly spec: VideoTimelineSpec; readonly shots: ReadonlyArray<Shot> };
@@ -33,7 +33,7 @@ export function storyIssues(stage: VideoStage, { spec, shots }: Cut): ReadonlyAr
   const landsMs = shots.findLast(({ role }) => role === "hook")?.endMs ?? 0;
   if (landsMs > HOOK_LANDS_WITHIN_MS) {
     issues.push(
-      `The hook ends at ${landsMs} ms; it must land within ${HOOK_LANDS_WITHIN_MS} ms. Open on fewer words.`,
+      `The hook ends at ${landsMs} ms; it must land within ${HOOK_LANDS_WITHIN_MS} ms. Open on a shorter sentence.`,
     );
   }
   if (stage === "rough" && (spec.cutaways ?? []).length > 0) {

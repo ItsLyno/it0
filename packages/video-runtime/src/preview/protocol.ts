@@ -1,5 +1,5 @@
-import type { CompositionTimeline } from "@t3tools/contracts/video";
-import type { MediaFiles } from "../kit/media.ts";
+import type { CompositionTimeline, VideoVersionView } from "@t3tools/contracts/video";
+import { personClipKey, type MediaFiles } from "../kit/media.ts";
 
 export type ShownVersion = {
   source: string;
@@ -21,3 +21,24 @@ export type FrameMessage =
   | { type: "frame"; frame: number }
   | { type: "playing"; playing: boolean }
   | { type: "error"; message: string };
+
+export function shownVersion(
+  view: VideoVersionView,
+  resolveUrl: (relativeUrl: string) => string,
+): ShownVersion {
+  return {
+    source: view.look,
+    design: view.design,
+    timeline: view.timeline,
+    media: Object.fromEntries([
+      ...Object.entries(view.media).map(([key, { kind, relativeUrl }]) => [
+        key,
+        { kind, url: resolveUrl(relativeUrl) },
+      ]),
+      ...Object.entries(view.people ?? {}).map(([id, { relativeUrl, startsAtMs }]) => [
+        personClipKey({ id }),
+        { kind: "video", url: resolveUrl(relativeUrl), startsAtMs },
+      ]),
+    ]),
+  };
+}

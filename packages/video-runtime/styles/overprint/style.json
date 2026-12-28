@@ -1,0 +1,11 @@
+{
+  "name": "Overprint",
+  "category": "shorts",
+  "format": "vertical",
+  "summary": "The speaker moves between printed backdrops and full-screen posters. Graphic motion steps at 16 fps.",
+  "posterMs": 1300,
+  "styleCoords": {
+    "pace": 0.76,
+    "effects": 0.71
+  }
+}

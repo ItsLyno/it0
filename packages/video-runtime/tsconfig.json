@@ -7,7 +7,7 @@
     "jsx": "react-jsx",
     "paths": {
       "@studio/kit": ["./src/kit/index.ts"],
-      "@studio/design": ["./designs/editorial.tsx"]
+      "@studio/design": ["./designs/bold_creator.tsx"]
     },
     "types": ["node", "vite-plus/client"]
   },

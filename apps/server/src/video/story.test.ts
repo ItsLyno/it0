@@ -45,9 +45,13 @@ it.each<[string, ReadonlyArray<VideoSegmentRole | undefined>, string]>([
 });
 
 it("a hook that takes too long to land is refused", () => {
-  expect(storyIssues("final", cut("hook", "hook", "hook", "payoff"))).toEqual([
-    "The hook ends at 6000 ms; it must land within 4000 ms. Open on fewer words.",
+  expect(storyIssues("final", cut("hook", "hook", "hook", "hook", "payoff"))).toEqual([
+    "The hook ends at 8000 ms; it must land within 6000 ms. Open on a shorter sentence.",
   ]);
+});
+
+it("a hook may finish its sentence", () => {
+  expect(storyIssues("final", cut("hook", "hook", "hook", "payoff"))).toEqual([]);
 });
 
 it("cutaways wait for the final", () => {

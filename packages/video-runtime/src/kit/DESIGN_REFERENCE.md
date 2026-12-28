@@ -8,7 +8,7 @@ Rules:
 - Import only from "react", "remotion" and "@studio/kit". No Date, no Math.random (use random(seed) from remotion),
   no fetch, no eval, no window or document. Time comes only from useCurrentFrame() or the timeMs prop.
 - Sizes are in output pixels at a 1080 px short side; multiply by useUnit() to stay proportional across formats.
-- Fonts: "Onest", "Playfair Display" and "Unbounded" are loaded; use only these families.
+- Fonts: only the families listed in the look reference.
 
 Required exports:
 
@@ -19,7 +19,9 @@ Required exports:
   cover of the video, so it is readable at timeMs 0: let it move in, never fade in.
 - StatCard({ value, label, timeMs, durationMs }) — a number with its label.
 - BrollFrame({ cutaway }) — what surrounds a framed cutaway; cutaway.rect is { x, y, width, height } in output px.
-  Export anything else the style needs (a Transition, a Grade, a LowerThird); the looks see the code and can use it.
+  Export anything else the style needs (a layout hook, a surface, a Grade, a LowerThird); the looks import it by name.
+- Points({ heading?, items: [{ text, sinceMs, shown }], timeMs, durationMs }) — a list, required of a style in the catalog.
+  sinceMs is negative until the item's word is spoken; shown eases from 0 to 1 after it.
 
 @studio/kit, for building the components:
 

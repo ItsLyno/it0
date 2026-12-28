@@ -39,33 +39,41 @@ export function useMediaImport(environmentId: EnvironmentId, cwd: string) {
       }),
     );
   const addFile = async (folder: VideoMediaFolder, file: File) => {
-    if (connection._tag === "None") return;
+    if (connection._tag === "None") return false;
     const result = await importMedia({
       environmentId,
       input: { cwd, folder, name: file.name, sizeBytes: file.size },
     });
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) report(file.name, squashAtomCommandFailure(result));
-      return;
+      return false;
     }
     const url = resolveAssetUrl(connection.value.httpBaseUrl, result.value.uploadUrl);
-    if (url === null) return;
-    await uploadBytes({
+    if (url === null) return false;
+    return uploadBytes({
       url,
       file,
       mimeType: file.type || "application/octet-stream",
       signal: new AbortController().signal,
       onProgress: (progress) => setUploading({ folder, progress }),
       onTransportFailure: () => {},
-    }).catch((error: unknown) => report(file.name, error));
+    }).then(
+      () => true,
+      (error: unknown) => {
+        report(file.name, error);
+        return false;
+      },
+    );
   };
   const addFiles = async (folder: VideoMediaFolder, files: ReadonlyArray<File>) => {
-    if (!canImport) return;
+    const added: Array<string> = [];
+    if (!canImport) return added;
     for (const file of files) {
       setUploading({ folder, progress: 0 });
-      await addFile(folder, file);
+      if (await addFile(folder, file)) added.push(file.name);
     }
     setUploading(null);
+    return added;
   };
   return {
     uploading,
@@ -75,11 +83,11 @@ export function useMediaImport(environmentId: EnvironmentId, cwd: string) {
   };
 }
 
-export function pickFootage(onPick: (files: File[]) => void) {
+export function pickFootage(onPick: (files: File[]) => void, accept = FOOTAGE_TYPES) {
   const input = document.createElement("input");
   input.type = "file";
   input.multiple = true;
-  input.accept = FOOTAGE_TYPES;
+  input.accept = accept;
   input.addEventListener("change", () => onPick([...(input.files ?? [])]));
   input.click();
 }

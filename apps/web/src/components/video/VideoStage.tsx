@@ -11,8 +11,7 @@ import {
 } from "@t3tools/client-runtime/video-marks";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { VideoMark, VideoProject, VideoVersionView } from "@t3tools/contracts/video";
-import { personClipKey } from "@t3tools/video-runtime/media";
-import type { ShownVersion } from "@t3tools/video-runtime/protocol";
+import { shownVersion } from "@t3tools/video-runtime/protocol";
 import {
   CircleDotIcon,
   MousePointerClickIcon,
@@ -20,29 +19,34 @@ import {
   PauseIcon,
   PlayIcon,
   SquareDashedIcon,
+  Volume1Icon,
+  Volume2Icon,
+  VolumeXIcon,
 } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 
 import { type DraftId, useComposerDraftStore, useComposerThreadDraft } from "~/composerDraftStore";
-import { randomUUID } from "~/lib/utils";
+import { useOwnerWindow } from "~/lib/ownerWindow";
+import { cn, randomUUID } from "~/lib/utils";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { videoEnvironment } from "~/state/video";
 import { Button } from "../ui/button";
-import { HalftoneGlassSquircle } from "../ui/image-generation-loader";
 import { Kbd } from "../ui/kbd";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { FilmstripScrubber, type TimeRange, VideoClock } from "./FilmstripScrubber";
 import {
-  FilmstripScrubber,
-  type StripImages,
-  type TimeRange,
-  VideoClock,
-} from "./FilmstripScrubber";
-import { type DraftMark, MarkNoteForm, MarksOverlay, type VideoTool } from "./MarksOverlay";
+  type DraftMark,
+  MarkNoteForm,
+  markPopoverStyle,
+  MarksOverlay,
+  type VideoTool,
+} from "./MarksOverlay";
 import { MarksRail, type RailMark } from "./MarksRail";
 import { SafeZoneOverlay, type SafeZonePlatform } from "./SafeZones";
 import type { ThreadVideo } from "./useThreadVideo";
+import { VideoDitherOverlay, VideoElapsedClock } from "./VideoDitherOverlay";
 import { useVideoPlayer } from "./videoPlayer";
 import { VideoStageHeader } from "./VideoStageHeader";
 
@@ -59,17 +63,68 @@ export function VideoStage(props: {
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
   readonly project: VideoProject;
   readonly version: number;
+  readonly creatingVersion: number | null;
+  readonly creatingStartedAt: string | null;
   readonly view: VideoVersionView | null;
-  readonly isCreating: boolean;
   readonly resolveUrl: (relativeUrl: string) => string;
   readonly onSelectVersion: (version: number) => void;
+  readonly onOpenStyles: () => void;
 }) {
-  const { video, version, view, isCreating, resolveUrl, composerDraftTarget } = props;
+  const {
+    video,
+    version,
+    creatingVersion,
+    creatingStartedAt,
+    view,
+    resolveUrl,
+    composerDraftTarget,
+  } = props;
+  const hasSavedVersions = props.project.versions.length > 0;
+  const isShowingCreating = creatingVersion !== null && version === creatingVersion;
   const { environmentId } = video.target;
+  const ownerWindow = useOwnerWindow();
   const gt = useGT();
   const m = useMessages();
   const shown = view && shownVersion(view, resolveUrl);
+  const isHorizontal = view !== null && view.timeline.width > view.timeline.height;
   const player = useVideoPlayer(shown);
+  const [overlay, setOverlay] = useState<{
+    readonly wasCreating: boolean;
+    readonly phase: "hidden" | "creating" | "settling" | "revealing";
+  }>(() => ({
+    wasCreating: isShowingCreating,
+    phase: isShowingCreating ? "creating" : "hidden",
+  }));
+
+  if (overlay.wasCreating !== isShowingCreating) {
+    if (isShowingCreating) {
+      setOverlay({ wasCreating: true, phase: "creating" });
+    } else if (creatingVersion === null) {
+      setOverlay({ wasCreating: false, phase: "settling" });
+    } else {
+      setOverlay({ wasCreating: false, phase: "hidden" });
+    }
+  } else if (overlay.phase === "settling" && player.error !== null) {
+    setOverlay({ wasCreating: overlay.wasCreating, phase: "hidden" });
+  }
+
+  const canStartReveal = overlay.phase === "settling" && view !== null && player.ready;
+  const waitingForPlayer = overlay.phase === "settling" && view !== null && !player.ready;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- waits for the player iframe to paint the first frame before starting the dither reveal
+  useEffect(() => {
+    if (!canStartReveal && !waitingForPlayer) return;
+    const delayMs = canStartReveal ? 220 : 2_200;
+    const timer = ownerWindow.setTimeout(() => {
+      setOverlay((current) =>
+        current.phase === "settling" ? { ...current, phase: "revealing" } : current,
+      );
+    }, delayMs);
+    return () => ownerWindow.clearTimeout(timer);
+  }, [canStartReveal, waitingForPlayer, ownerWindow]);
+
+  const showDitherOverlay = overlay.phase !== "hidden";
+  const isRevealingVideo = overlay.phase === "revealing";
+  const isHoldingVideo = overlay.phase === "creating" || overlay.phase === "settling";
   const [tool, setTool] = useState<VideoTool>("auto");
   const [safeZone, setSafeZone] = useState<SafeZonePlatform | null>(null);
   const [draft, setDraft] = useState<DraftMark | null>(null);
@@ -119,6 +174,7 @@ export function VideoStage(props: {
     const nextTool = TOOL_KEYS[event.code];
     if (nextTool) setTool(nextTool);
     else if (event.code === "Space" && !target.closest("button")) player.toggle();
+    else if (event.code === "KeyM") player.toggleMute();
     else if (event.key === "Escape" && draft) setDraft(null);
     else return;
     event.preventDefault();
@@ -127,129 +183,309 @@ export function VideoStage(props: {
 
   const draftRange =
     draft?.shape.kind === "range" ? { startMs: draft.timeMs, endMs: draft.shape.endTimeMs } : null;
+  const rangeAnchorPercent =
+    draftRange && view
+      ? Math.min(
+          82,
+          Math.max(
+            18,
+            ((draftRange.startMs + draftRange.endMs) / 2 / Math.max(1, view.timeline.durationMs)) *
+              100,
+          ),
+        )
+      : 50;
+  const effectiveVolume = player.muted ? 0 : player.volume;
   return (
     <div
       className="@container flex min-h-0 flex-1 flex-col outline-none"
       tabIndex={-1}
       onKeyDown={onKeyDown}
     >
-      <VideoStageHeader
-        video={video}
-        project={props.project}
-        version={version}
-        safeZone={safeZone}
-        onSafeZone={setSafeZone}
-        onSelectVersion={(next) => {
-          setDraft(null);
-          props.onSelectVersion(next);
-        }}
-      />
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 @2xl:flex-row @2xl:overflow-hidden">
-        <div className="flex min-h-96 min-w-0 flex-1 flex-col gap-3 @2xl:min-h-0">
-          <div className="flex min-h-0 flex-1 gap-2">
-            <StageTools tool={tool} disabled={!canMark} onTool={setTool} />
-            <div className="[container-type:size] relative flex min-w-0 flex-1 items-center justify-center">
-              <div className="relative aspect-[9/16] w-[min(100cqw,56.25cqh)] overflow-hidden rounded-xl bg-black">
-                <iframe
-                  ref={player.iframe}
-                  title={gt`Video preview`}
-                  sandbox="allow-scripts"
-                  allow="autoplay"
-                  src={resolveUrl("/api/video/preview.html")}
-                  className="pointer-events-none absolute inset-0 size-full border-0"
-                />
-                {safeZone ? <SafeZoneOverlay platform={safeZone} /> : null}
-                {view ? (
-                  <MarksOverlay
-                    player={player}
-                    fps={view.timeline.fps}
-                    tool={tool}
-                    canMark={canMark && player.ready}
-                    marks={versionMarks}
-                    draft={draft}
-                    onDraft={setDraft}
-                  />
-                ) : null}
-                {player.error ? (
-                  <p
-                    role="alert"
-                    className="absolute inset-x-0 bottom-0 bg-black/80 p-3 text-white text-xs"
-                  >
-                    {player.error}
-                  </p>
-                ) : isCreating ? (
-                  <div role="status" className="absolute inset-0">
-                    <HalftoneGlassSquircle size="full" variant="stage" interactive>
-                      <span className="rounded-full bg-black/55 px-3 py-1 font-medium text-white text-xs backdrop-blur-sm">
-                        <T>Creating new cut…</T>
-                      </span>
-                    </HalftoneGlassSquircle>
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          </div>
-          {draft ? (
-            <div className="flex justify-center">
-              <MarkNoteForm
-                key={`${draft.timeMs}-${draft.shape.kind}`}
-                saving={saving}
-                onSave={(note) => void saveMark(note)}
-                onCancel={() => setDraft(null)}
-              />
-            </div>
-          ) : null}
-          {view ? (
-            <div className="flex items-center gap-2.5">
-              <Button
-                size="icon"
-                variant="secondary"
-                aria-label={player.playing ? gt`Pause` : gt`Play`}
-                disabled={!player.ready}
-                onClick={player.toggle}
-              >
-                {player.playing ? <PauseIcon /> : <PlayIcon />}
-              </Button>
-              <div className="min-w-0 flex-1">
-                <FilmstripScrubber
-                  player={player}
-                  timeline={view.timeline}
-                  images={stripImages(view, resolveUrl)}
-                  marks={versionMarks}
-                  draftRange={draftRange}
-                  picksRange={tool === "range"}
-                  canMark={canMark && player.ready}
-                  onPickRange={pickRange}
-                />
-              </div>
-              <div className="flex flex-col items-end gap-0.5">
-                <VideoClock player={player} timeline={view.timeline} />
-                <Button
-                  size="compact"
-                  variant="ghost-muted"
-                  aria-label={gt`Playback speed`}
-                  onClick={() =>
-                    player.setRate(RATES[(RATES.indexOf(player.rate) + 1) % RATES.length] ?? 1)
-                  }
-                >
-                  {player.rate}×
-                </Button>
-              </div>
-            </div>
-          ) : null}
-        </div>
-        <div className="shrink-0 @2xl:w-56 @2xl:overflow-y-auto">
-          <MarksRail
-            marks={marks}
-            onSelect={(mark) => {
-              if (mark.version !== version) props.onSelectVersion(mark.version);
+      {hasSavedVersions ? (
+        <div className="motion-safe:transition-opacity motion-safe:duration-500 motion-safe:ease-out motion-safe:starting:opacity-0">
+          <VideoStageHeader
+            video={video}
+            project={props.project}
+            version={version}
+            creatingVersion={creatingVersion}
+            safeZone={safeZone}
+            onSafeZone={setSafeZone}
+            onOpenStyles={props.onOpenStyles}
+            onSelectVersion={(next) => {
               player.pause();
-              player.seek((mark.timeMs * (view?.timeline.fps ?? 30)) / 1_000);
+              setDraft(null);
+              props.onSelectVersion(next);
             }}
-            onRemove={removeMark}
-            onClear={() => marks.forEach(removeMark)}
           />
         </div>
+      ) : null}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 @xl:flex-row @xl:overflow-hidden">
+        <div className="flex min-h-96 min-w-0 flex-1 flex-col gap-3 @xl:min-h-0">
+          <div className="flex min-h-0 flex-1 gap-2">
+            {hasSavedVersions ? (
+              <div className="self-center motion-safe:transition-opacity motion-safe:duration-500 motion-safe:ease-out motion-safe:starting:opacity-0">
+                <StageTools
+                  tool={tool}
+                  disabled={!canMark || isShowingCreating || showDitherOverlay}
+                  onTool={setTool}
+                />
+              </div>
+            ) : null}
+            <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3">
+              <div className="[container-type:size] relative flex min-h-0 w-full flex-1 items-center justify-center">
+                <div
+                  className={
+                    isHorizontal
+                      ? "relative aspect-video w-[min(100cqw,177.77cqh)]"
+                      : "relative aspect-[9/16] w-[min(100cqw,56.25cqh)]"
+                  }
+                >
+                  <div className="relative size-full overflow-hidden rounded-2xl border border-border/50 bg-black">
+                    <iframe
+                      ref={player.iframe}
+                      title={gt`Video preview`}
+                      sandbox="allow-scripts"
+                      allow="autoplay"
+                      src={resolveUrl("/api/video/preview.html")}
+                      className={cn(
+                        "pointer-events-none absolute inset-0 size-full border-0 motion-safe:transition-[transform,filter] motion-safe:duration-700 motion-safe:ease-(--ease-smooth-out)",
+                        isHoldingVideo
+                          ? "scale-105 brightness-75 blur-xl"
+                          : "scale-100 brightness-100 blur-none",
+                      )}
+                    />
+                    {safeZone && !isHorizontal ? <SafeZoneOverlay platform={safeZone} /> : null}
+                    {view && !showDitherOverlay ? (
+                      <MarksOverlay
+                        player={player}
+                        fps={view.timeline.fps}
+                        tool={tool}
+                        canMark={canMark && player.ready}
+                        marks={versionMarks}
+                        draft={draft}
+                        onDraft={setDraft}
+                      />
+                    ) : null}
+                    {showDitherOverlay ? (
+                      <div role="status" className="absolute inset-0">
+                        <VideoDitherOverlay
+                          revealing={isRevealingVideo}
+                          onRevealComplete={() =>
+                            setOverlay((current) =>
+                              current.phase === "revealing"
+                                ? { ...current, phase: "hidden" }
+                                : current,
+                            )
+                          }
+                        >
+                          {hasSavedVersions ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1 font-medium text-white text-xs backdrop-blur-sm">
+                              <T>Creating new cut…</T>
+                              {creatingStartedAt ? (
+                                <VideoElapsedClock
+                                  startedAt={creatingStartedAt}
+                                  environmentId={environmentId}
+                                  className="text-white/75"
+                                />
+                              ) : null}
+                            </span>
+                          ) : null}
+                        </VideoDitherOverlay>
+                      </div>
+                    ) : player.error ? (
+                      <p
+                        role="alert"
+                        className="absolute inset-x-0 bottom-0 bg-black/80 p-3 text-white text-xs"
+                      >
+                        {player.error}
+                      </p>
+                    ) : null}
+                  </div>
+                  {draft && draft.shape.kind !== "range" ? (
+                    <div className="absolute z-30" style={markPopoverStyle(draft.shape)}>
+                      <MarkNoteForm
+                        key={`${draft.timeMs}-${draft.shape.kind}`}
+                        saving={saving}
+                        onSave={(note) => void saveMark(note)}
+                        onCancel={() => setDraft(null)}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+              {!hasSavedVersions && showDitherOverlay ? (
+                <div
+                  className={cn(
+                    "flex max-w-xs flex-col items-center gap-1 pb-1 text-center motion-safe:transition-[opacity,transform] motion-safe:duration-300 motion-safe:ease-out",
+                    isRevealingVideo ? "translate-y-1 opacity-0" : "translate-y-0 opacity-100",
+                  )}
+                >
+                  <div className="flex items-center gap-1.5 font-medium text-foreground text-sm">
+                    <T>Creating video…</T>
+                    {creatingStartedAt ? (
+                      <VideoElapsedClock
+                        startedAt={creatingStartedAt}
+                        environmentId={environmentId}
+                        className="text-muted-foreground"
+                      />
+                    ) : null}
+                  </div>
+                  <p className="text-muted-foreground text-xs">
+                    <T>Your first cut will open here as soon as it is ready.</T>
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          </div>
+          {view ? (
+            <div className="relative flex flex-col gap-1.5 border-border/50 border-t pt-2 motion-safe:transition-opacity motion-safe:duration-500 motion-safe:ease-out motion-safe:starting:opacity-0">
+              {draftRange ? (
+                <div
+                  className="absolute bottom-[calc(100%+10px)] z-30 -translate-x-1/2"
+                  style={{ left: `${rangeAnchorPercent}%` }}
+                >
+                  <MarkNoteForm
+                    key={`${draftRange.startMs}-range`}
+                    saving={saving}
+                    onSave={(note) => void saveMark(note)}
+                    onCancel={() => setDraft(null)}
+                  />
+                </div>
+              ) : null}
+              <FilmstripScrubber
+                player={player}
+                timeline={view.timeline}
+                marks={versionMarks}
+                draftRange={draftRange}
+                picksRange={tool === "range"}
+                canMark={canMark && player.ready}
+                onPickRange={pickRange}
+              />
+              <div className="flex items-center gap-2">
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={player.playing ? gt`Pause` : gt`Play`}
+                  disabled={!player.ready}
+                  onClick={player.toggle}
+                >
+                  {player.playing ? <PauseIcon /> : <PlayIcon />}
+                </Button>
+                <VideoClock player={player} timeline={view.timeline} />
+                <div className="ms-auto flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="icon-xs"
+                      variant="ghost-muted"
+                      aria-label={effectiveVolume === 0 ? gt`Unmute` : gt`Mute`}
+                      disabled={!player.ready}
+                      onClick={player.toggleMute}
+                    >
+                      {effectiveVolume === 0 ? (
+                        <VolumeXIcon />
+                      ) : effectiveVolume < 0.5 ? (
+                        <Volume1Icon />
+                      ) : (
+                        <Volume2Icon />
+                      )}
+                    </Button>
+                    <VolumeSlider
+                      value={effectiveVolume}
+                      disabled={!player.ready}
+                      label={gt`Volume`}
+                      onChange={player.setVolume}
+                    />
+                  </div>
+                  <Button
+                    size="compact"
+                    variant="ghost-muted"
+                    aria-label={gt`Playback speed`}
+                    onClick={() =>
+                      player.setRate(RATES[(RATES.indexOf(player.rate) + 1) % RATES.length] ?? 1)
+                    }
+                  >
+                    {player.rate}×
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </div>
+        {hasSavedVersions ? (
+          <div className="shrink-0 motion-safe:transition-opacity motion-safe:duration-500 motion-safe:ease-out motion-safe:starting:opacity-0 @xl:w-60 @xl:overflow-y-auto @xl:border-border/50 @xl:border-s @xl:ps-3">
+            <MarksRail
+              marks={marks}
+              onSelect={(mark) => {
+                if (mark.version !== version) props.onSelectVersion(mark.version);
+                player.pause();
+                player.seek((mark.timeMs * (view?.timeline.fps ?? 30)) / 1_000);
+              }}
+              onRemove={removeMark}
+              onClear={() => marks.forEach(removeMark)}
+            />
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function VolumeSlider(props: {
+  readonly value: number;
+  readonly disabled: boolean;
+  readonly label: string;
+  readonly onChange: (value: number) => void;
+}) {
+  const [dragging, setDragging] = useState(false);
+  const volumeAt = (event: PointerEvent<HTMLDivElement>) => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (event.clientX - bounds.left) / Math.max(1, bounds.width)));
+  };
+  const percent = Math.round(props.value * 100);
+  return (
+    <div
+      role="slider"
+      tabIndex={props.disabled ? -1 : 0}
+      aria-label={props.label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+      aria-valuetext={`${percent}%`}
+      aria-disabled={props.disabled}
+      className="group/vol relative flex h-5 w-16 cursor-pointer touch-none items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-disabled:pointer-events-none aria-disabled:opacity-50"
+      onPointerDown={(event) => {
+        if (props.disabled || event.button !== 0) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        setDragging(true);
+        props.onChange(volumeAt(event));
+      }}
+      onPointerMove={(event) => {
+        if (dragging) props.onChange(volumeAt(event));
+      }}
+      onPointerUp={() => setDragging(false)}
+      onPointerCancel={() => setDragging(false)}
+      onKeyDown={(event) => {
+        if (props.disabled) return;
+        if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
+          props.onChange(props.value - 0.1);
+        } else if (event.key === "ArrowRight" || event.key === "ArrowUp") {
+          props.onChange(props.value + 0.1);
+        } else {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
+      <div className="relative h-1 w-full rounded-full bg-muted">
+        <span
+          className="pointer-events-none absolute inset-y-0 left-0 rounded-full bg-foreground/80"
+          style={{ width: `${percent}%` }}
+        />
+        <span
+          className="pointer-events-none absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground shadow-xs transition-transform group-hover/vol:scale-110"
+          style={{ left: `${percent}%` }}
+        />
       </div>
     </div>
   );
@@ -371,37 +607,4 @@ function markFrom({ timeMs, shape }: DraftMark, version: number, note: string): 
       return { ...base, kind: "box", box: { x, y, w, h } };
     }
   }
-}
-
-function shownVersion(
-  view: VideoVersionView,
-  resolveUrl: (relativeUrl: string) => string,
-): ShownVersion {
-  return {
-    source: view.look,
-    design: view.design,
-    timeline: view.timeline,
-    media: Object.fromEntries([
-      ...Object.entries(view.media).map(([key, { kind, relativeUrl }]) => [
-        key,
-        { kind: kind === "image" ? kind : "video", url: resolveUrl(relativeUrl) },
-      ]),
-      ...Object.entries(view.people ?? {}).map(([id, { relativeUrl, startsAtMs }]) => [
-        personClipKey({ id }),
-        { kind: "video", url: resolveUrl(relativeUrl), startsAtMs },
-      ]),
-    ]),
-  };
-}
-
-function stripImages(
-  view: VideoVersionView,
-  resolveUrl: (relativeUrl: string) => string,
-): StripImages {
-  return Object.fromEntries(
-    Object.entries(view.media).map(([key, { filmstrip }]) => [
-      key,
-      filmstrip && { strip: filmstrip, url: resolveUrl(filmstrip.relativeUrl) },
-    ]),
-  );
 }

@@ -2,6 +2,7 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import {
   CompositionTimeline,
   StyleCoords,
+  VideoFormat,
   VideoMark,
   VideoMediaFile,
   VideoMediaKey,
@@ -9,6 +10,9 @@ import {
   VideoProbe,
   VideoStage,
   VideoStory,
+  VideoStyle,
+  VideoStyleId,
+  VideoStyleInfo,
   VideoTimelineSpec,
   VideoVersionMeta,
 } from "@t3tools/contracts/video";
@@ -19,7 +23,9 @@ import * as Toolkit from "effect/ai/Toolkit";
 
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as VideoReferences from "../../../video/VideoReferences.ts";
 import * as VideoStudio from "../../../video/VideoStudio.ts";
+import * as VideoStyles from "../../../video/VideoStyles.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const shared = {
@@ -30,6 +36,8 @@ const shared = {
     ThreadManagementService.ThreadManagementService,
     ProjectStore.ProjectStoreV2,
     VideoStudio.VideoStudio,
+    VideoStyles.VideoStyles,
+    VideoReferences.VideoReferences,
   ],
 };
 
@@ -83,7 +91,7 @@ const IngestTool = Tool.make("video_ingest", {
 const TranscriptTool = Tool.make("video_get_transcript", {
   ...shared,
   description:
-    "Get the words of an ingested file, one phrase per line as `start-end | index:word index:word`, and its pauses over 350 ms, in source milliseconds. Segments, titles and cutaways refer to words by these indices.",
+    "Get the words of an ingested file, one phrase per line as `start-end | index:word index:word`, with `[pause Nms]` markers between lines where clean acoustic pauses occur, and its pauses array in source milliseconds. Segments, titles and cutaways refer to words by these indices; prefer cutting at `[pause ...]` boundaries.",
   parameters: Schema.Struct({ mediaKey: VideoMediaKey }),
   success: Schema.Struct({ transcript: Schema.String, pauses: Schema.Array(VideoPause) }),
 })
@@ -144,6 +152,102 @@ const ReadVersionTool = Tool.make("video_read_version", {
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const ListStylesTool = Tool.make("video_list_styles", {
+  ...shared,
+  description:
+    "List the ready styles for a final video: hand-made ones for YouTube, talking heads and Shorts, and the ones learned from the user's references. Choose one before writing any look.",
+  success: Schema.Struct({ styles: Schema.Array(VideoStyle) }),
+})
+  .annotate(Tool.Title, "List video styles")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const StyleSourceFields = {
+  design: Code.annotate({ description: "Design system TSX, the whole file." }),
+  look: Code.annotate({ description: "Look TSX, the whole file." }),
+  guide: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(6_000)).annotate({
+    description:
+      "Editing playbook. Give pacing and cuts, captions and type, motion and graphics, color and tone, then specific frame checks.",
+  }),
+};
+
+const ReadStyleTool = Tool.make("video_read_style", {
+  ...shared,
+  description:
+    "Read a video skill before planning the cut. Follow its editing guide, defaults and frame checks. Its design and look code can also be used for custom scenes.",
+  parameters: Schema.Struct({ style: VideoStyleId }),
+  success: Schema.Struct({ ...VideoStyle.fields, ...StyleSourceFields }),
+})
+  .annotate(Tool.Title, "Read video style")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const StudyReferenceTool = Tool.make("video_study_reference", {
+  ...shared,
+  description:
+    "Take a reference video apart to learn its style, from a link (YouTube, TikTok, Instagram and others) or a file of the project. Returns where it cuts, its main colours, sheets with one frame per shot and motion strips of ten frames, 83 ms apart, left to right. Open every picture. A download can answer `running`; call again until `ready`.",
+  parameters: Schema.Struct({
+    source: Schema.Union([
+      Schema.Struct({
+        url: Schema.String.check(Schema.isMaxLength(2_000), Schema.isPattern(/^https?:\/\/\S+$/iu)),
+      }),
+      Schema.Struct({ mediaKey: VideoMediaKey }),
+    ]),
+  }),
+  success: Schema.Union([
+    Schema.Struct({ status: Schema.Literal("running") }),
+    Schema.Struct({
+      status: Schema.Literal("ready"),
+      mediaKey: Schema.String,
+      format: VideoFormat,
+      durationMs: Schema.Int,
+      cutsMs: Schema.Array(Schema.Int),
+      averageShotMs: Schema.Int,
+      colors: Schema.Array(Schema.String),
+      sheets: Schema.Array(
+        Schema.Struct({ path: Schema.String, timesMs: Schema.Array(Schema.Int) }),
+      ),
+      strips: Schema.Array(Schema.Struct({ path: Schema.String, startMs: Schema.Int })),
+    }),
+  ]),
+})
+  .annotate(Tool.Title, "Study reference video")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const SaveStyleTool = Tool.make("video_save_style", {
+  ...shared,
+  description:
+    "Save a style learned from a reference to the user's catalog, for every project. It is drawn on a demo clip first and the frames are returned: compare them with the reference and save again under the same id until they match. A learned style with this id is replaced.",
+  parameters: Schema.Struct({
+    id: VideoStyleId,
+    name: VideoStyleInfo.fields.name,
+    summary: VideoStyleInfo.fields.summary.annotate({
+      description: "One sentence for the catalog, in the user's language: what one sees.",
+    }),
+    format: VideoStyleInfo.fields.format,
+    styleCoords: VideoStyleInfo.fields.styleCoords,
+    posterMs: Schema.optionalKey(
+      VideoStyleInfo.fields.posterMs.annotate({
+        description: "Moment of the demo shown in the catalog. Default 1300, the title.",
+      }),
+    ),
+    ...StyleSourceFields,
+  }),
+  success: Schema.Struct({ frames: Schema.Array(Schema.String) }),
+})
+  .annotate(Tool.Title, "Save video style")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const WriteVersionTool = Tool.make("video_write_version", {
   ...shared,
   description:
@@ -163,14 +267,19 @@ const WriteVersionTool = Tool.make("video_write_version", {
     timeline: Schema.optionalKey(
       VideoTimelineSpec.annotate({
         description:
-          "The whole timeline. Slots and cutaways left out of it are gone from the new version.",
+          "The whole timeline. Preserve unchanged segments, cutaways, slots, color, music and sfx. Omitting a track removes it.",
       }),
     ),
     look: Schema.optionalKey(Code.annotate({ description: "Look TSX, the whole file." })),
     design: Schema.optionalKey(
       Code.annotate({ description: "Design system TSX, the whole file." }),
     ),
-    designPreset: Schema.optionalKey(Schema.Literals(VideoStudio.VIDEO_DESIGNS)),
+    style: Schema.optionalKey(
+      VideoStyleId.annotate({
+        description:
+          "A style from video_list_styles. It brings its design and look; pass `look` as well when you add scenes to it.",
+      }),
+    ),
     baseVersion: Schema.optionalKey(Version.annotate({ description: "Default: the newest." })),
     styleCoords: Schema.optionalKey(StyleCoords),
     markIds: Schema.optionalKey(
@@ -188,6 +297,10 @@ const WriteVersionTool = Tool.make("video_write_version", {
     script: Schema.String.annotate({
       description: "One line per segment as `role id start-end | words`, in output milliseconds.",
     }),
+    warnings: Schema.Array(Schema.String).annotate({
+      description:
+        "Where a segment opens or stops inside a sentence, with the words the viewer does not hear, or slices through speech without a pause.",
+    }),
   }),
 })
   .annotate(Tool.Title, "Save video version")
@@ -199,7 +312,7 @@ const WriteVersionTool = Tool.make("video_write_version", {
 const RenderQcTool = Tool.make("video_render_qc", {
   ...shared,
   description:
-    "Draw the first frame of a version, its middle, its end, every title and cutaway and every step of a scene, and return the picture paths. Open every one and check it before you answer the user.",
+    "Sample up to 24 frames across the version, including captions, graphics, cutaways and scene steps. Inspect every image. After a fix, check the new version again before presenting or exporting it.",
   parameters: Schema.Struct({ version: Version }),
   success: Schema.Struct({ frames: Schema.Array(Schema.String) }),
 })
@@ -233,6 +346,10 @@ export const VideoToolkit = Toolkit.make(
   ExtractFramesTool,
   ListVersionsTool,
   ReadVersionTool,
+  ListStylesTool,
+  ReadStyleTool,
+  StudyReferenceTool,
+  SaveStyleTool,
   WriteVersionTool,
   RenderQcTool,
   ExportTool,

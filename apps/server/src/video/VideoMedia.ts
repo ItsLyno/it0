@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts/video";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect has no incremental digest.
 import * as NodeCrypto from "node:crypto";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -21,6 +22,12 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as Ffmpeg from "./Ffmpeg.ts";
+import {
+  SPEECH_AUDIO_VERSION,
+  analyzeSpeechAudio,
+  readWavEnergyEnvelope,
+  refineWordsToAudio,
+} from "./speechAudio.ts";
 import * as VideoTranscriber from "./VideoTranscriber.ts";
 
 const MEDIA_EXTENSION = /\.(?:mp4|mov|m4v|mkv|webm|avi|mp3|wav|m4a|aac|flac|ogg|png|jpe?g|webp)$/iu;
@@ -34,7 +41,15 @@ const FILMSTRIP_COLUMNS = 20;
 const FILMSTRIP_MAX_FRAMES = 300;
 const FILMSTRIP_MIN_INTERVAL_MS = 500;
 const FILMSTRIP_TILE = { width: 90, height: 160 };
-const CLIP_FADE_SECONDS = 0.02;
+const CLIP_FADE_SECONDS = 0.015;
+const SOFTWARE_PREVIEW = {
+  decoder: [],
+  encoder: Ffmpeg.flags("-c:v libx264 -preset ultrafast -crf 23"),
+};
+const MAC_PREVIEW = {
+  decoder: Ffmpeg.MAC_DECODER,
+  encoder: Ffmpeg.flags("-c:v h264_videotoolbox -q:v 60"),
+};
 
 const Manifest = Schema.Struct({ probe: VideoProbe, filmstrip: Schema.NullOr(VideoFilmstrip) });
 const ManifestFile = Schema.fromJsonString(Manifest);
@@ -65,7 +80,9 @@ export type ListedMedia = Omit<VideoMediaFile, "status" | "problem"> & {
 };
 
 const needsTranscript = ({ mediaKey, probe, transcript }: IngestedMedia) =>
-  transcript === null && probe.hasAudio && SPEECH_FOLDERS.has(mediaKey.split("/")[1] ?? "");
+  (transcript === null || transcript.refinedVersion !== SPEECH_AUDIO_VERSION) &&
+  probe.hasAudio &&
+  SPEECH_FOLDERS.has(mediaKey.split("/")[1] ?? "");
 
 const failed = (message: string) => (cause: unknown) =>
   new VideoError({ code: "failed", message, cause });
@@ -97,6 +114,9 @@ export class VideoMedia extends Context.Service<
       readonly durationMs: number;
       readonly maxZoom: number;
       readonly sound: boolean;
+      readonly soundMs?: number;
+      readonly fadeIn?: boolean;
+      readonly fadeOut?: boolean;
       readonly target: string;
     }) => Effect.Effect<void, VideoError>;
   }
@@ -107,6 +127,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const ffmpeg = yield* Ffmpeg.Ffmpeg;
   const transcriber = yield* VideoTranscriber.VideoTranscriber;
+  const isMac = (yield* HostProcess.Platform) === "darwin";
   const oneAtATime = yield* Semaphore.make(1);
 
   const cacheRoot = (root: string) => path.join(root, ".studio", "cache");
@@ -202,68 +223,97 @@ const make = Effect.gen(function* () {
     return hash.digest("hex");
   });
 
+  const stageArtifact = Effect.fnUntraced(function* <E>(
+    target: string,
+    build: (partial: string) => Effect.Effect<void, E>,
+  ) {
+    if (yield* fileSystem.exists(target).pipe(Effect.orElseSucceed(() => false))) return;
+    const { dir, name, ext } = path.parse(target);
+    const partial = path.join(dir, `${name}.part${ext}`);
+    yield* build(partial).pipe(
+      Effect.andThen(fileSystem.rename(partial, target)),
+      Effect.ensuring(fileSystem.remove(partial, { force: true }).pipe(Effect.ignore)),
+    );
+  });
+
   const buildCache = Effect.fn("VideoMedia.buildCache")(function* (
     root: string,
     mediaKey: string,
     directory: string,
   ) {
+    yield* fileSystem.makeDirectory(directory, { recursive: true });
     const source = path.join(root, mediaKey);
     const probe = yield* ffmpeg.probe(source);
     const audioFile = path.join(directory, "audio-master.wav");
     if (probe.hasAudio) {
-      yield* ffmpeg.normalizeLoudness({
-        source,
-        target: audioFile,
-        filters: VOICE_CHAIN,
-        outputArgs: ["-vn", "-ar", "48000", "-c:a", "pcm_s16le"],
-      });
+      yield* stageArtifact(audioFile, (partial) =>
+        ffmpeg.normalizeLoudness({
+          source,
+          target: partial,
+          filters: VOICE_CHAIN,
+          outputArgs: ["-vn", "-ar", "48000", "-c:a", "pcm_s16le"],
+        }),
+      );
     }
     let filmstrip: VideoFilmstrip | null = null;
     if (probe.kind === "video") {
       const proxy = path.join(directory, "proxy-720p.mp4");
-      yield* ffmpeg.run([
-        "-i",
-        source,
-        ...(probe.hasAudio ? ["-i", audioFile, "-map", "0:v:0", "-map", "1:a:0"] : ["-an"]),
-        ...Ffmpeg.flags(
-          "-vf scale='if(gt(iw,ih),-2,min(720,iw))':'if(gt(iw,ih),min(720,ih),-2)',fps=30",
-        ),
-        ...Ffmpeg.flags("-c:v libx264 -preset veryfast -crf 23 -g 15"),
-        ...Ffmpeg.flags("-pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart"),
-        proxy,
-      ]);
+      const encodePreview = (
+        { decoder, encoder }: typeof SOFTWARE_PREVIEW | typeof MAC_PREVIEW,
+        partial: string,
+      ) =>
+        ffmpeg
+          .run([
+            ...decoder,
+            "-i",
+            source,
+            ...(probe.hasAudio ? ["-i", audioFile, "-map", "0:v:0", "-map", "1:a:0"] : ["-an"]),
+            ...Ffmpeg.flags(
+              "-vf fps=30,scale='if(gt(iw,ih),-2,min(720,iw))':'if(gt(iw,ih),min(720,ih),-2)'",
+            ),
+            ...encoder,
+            ...Ffmpeg.flags("-g 15 -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart"),
+            partial,
+          ])
+          .pipe(Effect.asVoid);
+      yield* stageArtifact(proxy, (partial) => {
+        const inSoftware = encodePreview(SOFTWARE_PREVIEW, partial);
+        return isMac
+          ? encodePreview(MAC_PREVIEW, partial).pipe(Effect.catch(() => inSoftware))
+          : inSoftware;
+      });
       filmstrip = filmstripLayout(probe.durationMs);
-      yield* ffmpeg.run([
-        "-i",
-        proxy,
-        ...Ffmpeg.flags("-an -frames:v 1 -q:v 4"),
-        "-vf",
-        [
-          `fps=1000/${filmstrip.intervalMs}`,
-          "crop='min(iw,ih*9/16)':'min(ih,iw*16/9)'",
-          `scale=${FILMSTRIP_TILE.width}:${FILMSTRIP_TILE.height}`,
-          `tile=${filmstrip.columns}x${filmstrip.rows}`,
-        ].join(","),
-        path.join(directory, "filmstrip.jpg"),
-      ]);
+      const strip = filmstrip;
+      yield* stageArtifact(path.join(directory, "filmstrip.jpg"), (partial) =>
+        ffmpeg
+          .run([
+            "-skip_frame",
+            "nokey",
+            "-i",
+            proxy,
+            ...Ffmpeg.flags("-an -frames:v 1 -q:v 4"),
+            "-vf",
+            [
+              `fps=1000/${strip.intervalMs}`,
+              "crop='min(iw,ih*9/16)':'min(ih,iw*16/9)'",
+              `scale=${FILMSTRIP_TILE.width}:${FILMSTRIP_TILE.height}`,
+              `tile=${strip.columns}x${strip.rows}`,
+            ].join(","),
+            partial,
+          ])
+          .pipe(Effect.asVoid),
+      );
     }
-    yield* fileSystem.writeFileString(
-      path.join(directory, "probe.json"),
-      yield* encodeManifest({ probe, filmstrip }).pipe(Effect.orDie),
+    const manifest = yield* encodeManifest({ probe, filmstrip }).pipe(Effect.orDie);
+    yield* stageArtifact(path.join(directory, "probe.json"), (partial) =>
+      fileSystem.writeFileString(partial, manifest),
     );
   });
 
-  const ensureTranscript = Effect.fn("VideoMedia.ensureTranscript")(function* (
-    media: IngestedMedia,
+  const saveTranscript = Effect.fnUntraced(function* (
     directory: string,
+    transcript: VideoTranscript,
   ) {
-    if (!needsTranscript(media)) return media;
-    const pauses = yield* ffmpeg.pauses(media.audioFile);
-    const transcript = yield* transcriber.transcribe({
-      file: media.file,
-      durationMs: media.probe.durationMs,
-      pauses,
-    });
     const target = path.join(directory, "transcript.json");
     const partial = `${target}.part`;
     yield* fileSystem.writeFileString(
@@ -271,6 +321,41 @@ const make = Effect.gen(function* () {
       yield* encodeTranscript(transcript).pipe(Effect.orDie),
     );
     yield* fileSystem.rename(partial, target);
+  });
+
+  const ensureTranscript = Effect.fn("VideoMedia.ensureTranscript")(function* (
+    media: IngestedMedia,
+    directory: string,
+  ) {
+    if (!needsTranscript(media)) return media;
+    if (media.transcript !== null) {
+      const hasAudioFile = yield* fileSystem
+        .exists(media.audioFile)
+        .pipe(Effect.orElseSucceed(() => false));
+      const envelope = hasAudioFile
+        ? readWavEnergyEnvelope(yield* fileSystem.readFile(media.audioFile))
+        : null;
+      const transcript: VideoTranscript =
+        envelope === null
+          ? { ...media.transcript, refined: true, refinedVersion: SPEECH_AUDIO_VERSION }
+          : (() => {
+              const analysis = analyzeSpeechAudio(envelope);
+              return {
+                language: media.transcript.language,
+                words: refineWordsToAudio(media.transcript.words, analysis, envelope),
+                pauses: [...analysis.pauses],
+                refined: true,
+                refinedVersion: SPEECH_AUDIO_VERSION,
+              };
+            })();
+      yield* saveTranscript(directory, transcript);
+      return { ...media, transcript };
+    }
+    const transcript = yield* transcriber.transcribe({
+      file: media.audioFile,
+      durationMs: media.probe.durationMs,
+    });
+    yield* saveTranscript(directory, transcript);
     return { ...media, transcript };
   });
 
@@ -285,18 +370,7 @@ const make = Effect.gen(function* () {
       const directory = path.join(cacheRoot(root), sha);
       const cached = Option.isSome(known) ? known : yield* load(root, mediaKey, sha);
       if (Option.isNone(cached)) {
-        yield* fileSystem.makeDirectory(cacheRoot(root), { recursive: true });
-        const partial = yield* fileSystem.makeTempDirectory({
-          directory: cacheRoot(root),
-          prefix: "part-",
-        });
-        yield* buildCache(root, mediaKey, partial).pipe(
-          Effect.andThen(fileSystem.remove(directory, { recursive: true, force: true })),
-          Effect.andThen(fileSystem.rename(partial, directory)),
-          Effect.ensuring(
-            fileSystem.remove(partial, { recursive: true, force: true }).pipe(Effect.ignore),
-          ),
-        );
+        yield* buildCache(root, mediaKey, directory);
       }
       if (Option.isNone(known)) {
         yield* fileSystem.writeFileString(
@@ -346,6 +420,9 @@ const make = Effect.gen(function* () {
     durationMs,
     maxZoom,
     sound,
+    soundMs = durationMs,
+    fadeIn = true,
+    fadeOut = true,
     target,
   }) {
     const { width, height, hasAudio } = media.probe;
@@ -353,8 +430,15 @@ const make = Effect.gen(function* () {
     const clipWidth = Math.ceil((width * Math.min(1, cover)) / 2) * 2;
     const withSound = sound && hasAudio;
     const range = ["-ss", seconds(startMs), "-t", seconds(durationMs + 100)];
-    const fadeOut = Math.max(0, durationMs / 1_000 - CLIP_FADE_SECONDS);
+    const fadeOutStart = Math.max(0, soundMs / 1_000 - CLIP_FADE_SECONDS);
+    const audioFades = [
+      ...(fadeIn ? [`afade=t=in:d=${CLIP_FADE_SECONDS}:curve=hsin`] : []),
+      ...(fadeOut
+        ? [`afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${CLIP_FADE_SECONDS}:curve=hsin`]
+        : []),
+    ];
     yield* ffmpeg.run([
+      ...(isMac ? Ffmpeg.MAC_DECODER : []),
       ...range,
       "-i",
       media.file,
@@ -364,8 +448,7 @@ const make = Effect.gen(function* () {
             "-i",
             media.audioFile,
             ...Ffmpeg.flags("-map 0:v:0 -map 1:a:0"),
-            "-af",
-            `afade=t=in:d=${CLIP_FADE_SECONDS},afade=t=out:st=${fadeOut}:d=${CLIP_FADE_SECONDS}`,
+            ...(audioFades.length > 0 ? ["-af", audioFades.join(",")] : []),
             ...Ffmpeg.flags("-c:a aac -b:a 256k"),
           ]
         : ["-an"]),

@@ -4,7 +4,7 @@ import { easeOutCubic, progress } from "./captionPages.ts";
 import { useTimeline, useTimeMs } from "./context.ts";
 import type { SceneProps } from "./props.ts";
 
-const STEP_ENTER_MS = 400;
+export const STEP_ENTER_MS = 400;
 const PRESENCE_MS = 350;
 
 type SceneContent = Extract<PlacedSlotContent, { kind: "scene" }>;
@@ -37,6 +37,24 @@ export function useScene(name: string): SceneState {
     };
   }
   return { presence: 0, step: () => 0, timeMs: 0, durationMs: 0 };
+}
+
+const BOARD_STAYS_MS = 700;
+
+export function useBoard(): number {
+  const timeMs = useTimeMs();
+  const { slots, durationMs: videoMs } = useTimeline();
+  const spans: Array<{ startMs: number; endMs: number }> = [];
+  for (const { startMs, endMs } of slots.toSorted((a, b) => a.startMs - b.startMs)) {
+    const last = spans.at(-1);
+    if (last && startMs - last.endMs < BOARD_STAYS_MS) last.endMs = Math.max(last.endMs, endMs);
+    else spans.push({ startMs, endMs });
+  }
+  const on = spans.find(({ startMs, endMs }) => timeMs >= startMs && timeMs < endMs);
+  if (!on) return 0;
+  const enter = on.startMs === 0 ? 1 : progress(timeMs, on.startMs, on.startMs + PRESENCE_MS);
+  const exit = on.endMs >= videoMs ? 0 : progress(timeMs, on.endMs - PRESENCE_MS, on.endMs);
+  return Easing.inOut(Easing.cubic)(Math.min(enter, 1 - exit));
 }
 
 export function useAnySceneOn(): boolean {

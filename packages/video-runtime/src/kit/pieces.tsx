@@ -42,6 +42,92 @@ export function FitText({ text, width, maxSize, family, weight, style }: FitText
   );
 }
 
+type BlockText = {
+  text: string;
+  width: number;
+  height: number;
+  maxSize: number;
+  family: string;
+  weight: number;
+  lineHeight?: number;
+  tracking?: number;
+};
+
+const fitted = new Map<string, { size: number; lines: string[] }>();
+const FITTED_AT_MOST = 400;
+const SIZE_STEP = 0.96;
+const SMALLEST = 12;
+
+export function fitLines(block: BlockText): { size: number; lines: string[] } {
+  const key = JSON.stringify(block);
+  const known = fitted.get(key);
+  if (known) return known;
+  const { text, width, height, maxSize, family, weight, lineHeight = 1.05, tracking = 0 } = block;
+  const measure = (words: string[]) => {
+    const line = words.join(" ");
+    return textWidth(line, family, weight) / MEASURE_SIZE + line.length * tracking;
+  };
+  const words = text.split(/\s+/u).filter(Boolean);
+  const wrap = (room: number) => {
+    const lines: string[][] = [];
+    for (const word of words) {
+      const line = lines.at(-1);
+      if (line && measure([...line, word]) <= room) line.push(word);
+      else lines.push([word]);
+    }
+    return lines;
+  };
+  let size = maxSize;
+  let lines = wrap(width / size);
+  const spills = () =>
+    lines.length * lineHeight * size > height || lines.some((line) => measure(line) * size > width);
+  while (size > SMALLEST && spills()) {
+    size *= SIZE_STEP;
+    lines = wrap(width / size);
+  }
+  for (let room = width / size; ; room *= 0.97) {
+    const tighter = wrap(room);
+    if (tighter.length > lines.length || tighter.some((line) => measure(line) > room)) break;
+    lines = tighter;
+  }
+  const result = { size, lines: lines.map((line) => line.join(" ")) };
+  if (fitted.size > FITTED_AT_MOST) fitted.clear();
+  fitted.set(key, result);
+  return result;
+}
+
+export function FitBlock({
+  style,
+  lineStyle,
+  ...block
+}: BlockText & {
+  style?: CSSProperties;
+  lineStyle?: (index: number, count: number) => CSSProperties;
+}) {
+  const { size, lines } = fitLines(block);
+  const { family, weight, lineHeight = 1.05, tracking = 0 } = block;
+  return (
+    <div
+      style={{
+        fontFamily: `"${family}"`,
+        fontWeight: weight,
+        fontSize: size,
+        lineHeight,
+        letterSpacing: `${tracking}em`,
+        whiteSpace: "nowrap",
+        ...style,
+      }}
+    >
+      {lines.map((line, index) => (
+        // oxlint-disable-next-line react/no-array-index-key -- the lines of a text never reorder
+        <div key={`${index}-${line}`} style={lineStyle?.(index, lines.length)}>
+          {line}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 type Colors = { color: string; track: string };
 
 export function Meter({

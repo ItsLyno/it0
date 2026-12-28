@@ -5,7 +5,7 @@ import { commands, page, userEvent } from "vite-plus/test/browser";
 import "../../index.css";
 import { render } from "../../../test/render";
 import { FilmstripScrubber } from "./FilmstripScrubber";
-import { MarksOverlay, type VideoTool } from "./MarksOverlay";
+import { MarksOverlay, markPopoverStyle, type VideoTool } from "./MarksOverlay";
 import type { VideoPlayer } from "./videoPlayer";
 
 const timeline: CompositionTimeline = {
@@ -71,7 +71,6 @@ it("dragging the filmstrip with the time tool marks a stretch", async () => {
       <FilmstripScrubber
         player={player()}
         timeline={timeline}
-        images={{}}
         marks={[]}
         draftRange={null}
         picksRange
@@ -85,4 +84,17 @@ it("dragging the filmstrip with the time tool marks a stretch", async () => {
   await drag(page.getByRole("slider"), { x: 300, y: 20 }, { x: 100, y: 20 });
 
   expect(onPickRange).toHaveBeenCalledWith({ startMs: 2_500, endMs: 7_500 });
+});
+
+it("anchors the mark note popover to the right and slightly above the point, flipping near the right edge", () => {
+  expect(markPopoverStyle({ kind: "point", x: 0.4, y: 0.5 })).toEqual({
+    left: "calc(40% + 14px)",
+    top: "50%",
+    transform: "translateY(-72%)",
+  });
+  expect(markPopoverStyle({ kind: "point", x: 0.85, y: 0.5 })).toEqual({
+    right: "calc(15.000000000000002% + 14px)",
+    top: "50%",
+    transform: "translateY(-72%)",
+  });
 });

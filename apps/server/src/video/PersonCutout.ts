@@ -110,7 +110,7 @@ const make = Effect.gen(function* () {
     if (directory === undefined) {
       return yield* new VideoError({
         code: "tool_missing",
-        message: "Cutting people out needs a T3 Code source checkout.",
+        message: "Cutting people out needs an it0base source checkout.",
       });
     }
     const source = path.join(directory, "native", "PersonMatte.swift");
@@ -145,6 +145,7 @@ const make = Effect.gen(function* () {
       const { width, height } = media.probe;
       const cover = Math.min(1, Math.max(VIDEO_WIDTH / width, VIDEO_HEIGHT / height));
       yield* ffmpeg.run([
+        ...Ffmpeg.MAC_DECODER,
         "-ss",
         String(startMs / 1_000),
         "-t",

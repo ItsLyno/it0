@@ -43,7 +43,7 @@ export function Captions({ style: tokens }: { style: KitStyle }) {
         >
           <span style={backing(tokens, size, u)}>
             {view.words.map((word, i) => (
-              <Fragment key={word.startMs}>
+              <Fragment key={`${word.startMs}-${word.text}`}>
                 {i > 0 && " "}
                 <Word word={word} tokens={tokens} u={u} />
               </Fragment>

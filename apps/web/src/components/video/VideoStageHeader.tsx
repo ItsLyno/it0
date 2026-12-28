@@ -5,7 +5,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { VideoProject } from "@t3tools/contracts/video";
-import { DownloadIcon, ScanIcon, XIcon } from "lucide-react";
+import { DownloadIcon, ScanIcon, SwatchBookIcon, XIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
 
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -14,6 +14,7 @@ import { useFileDownload } from "../files/useFileDownload";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
+import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { SAFE_ZONE_PLATFORMS, type SafeZonePlatform } from "./SafeZones";
@@ -25,15 +26,24 @@ export function VideoStageHeader(props: {
   readonly video: ThreadVideo;
   readonly project: VideoProject;
   readonly version: number;
+  readonly creatingVersion: number | null;
   readonly safeZone: SafeZonePlatform | null;
   readonly onSafeZone: (platform: SafeZonePlatform | null) => void;
   readonly onSelectVersion: (version: number) => void;
+  readonly onOpenStyles: () => void;
 }) {
   const gt = useGT();
   const { versions } = props.project;
-  const recent = versions.slice(-SEGMENTED_VERSIONS);
-  const older = versions.slice(0, -SEGMENTED_VERSIONS);
+  const tabs = [
+    ...versions.map(({ version, summary }) => ({ version, title: summary, creating: false })),
+    ...(props.creatingVersion === null
+      ? []
+      : [{ version: props.creatingVersion, title: gt`Creating next version`, creating: true }]),
+  ];
+  const recent = tabs.slice(-SEGMENTED_VERSIONS);
+  const older = tabs.slice(0, -SEGMENTED_VERSIONS);
   const shown = versions.find(({ version }) => version === props.version);
+  const isShowingCreating = props.creatingVersion === props.version;
   const platform = SAFE_ZONE_PLATFORMS.find(({ id }) => id === props.safeZone);
   return (
     <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
@@ -60,9 +70,9 @@ export function VideoStageHeader(props: {
           if (value !== undefined) props.onSelectVersion(Number(value));
         }}
       >
-        {recent.map(({ version, summary }) => (
-          <Toggle key={version} value={String(version)} title={summary}>
-            v{version}
+        {recent.map(({ version, title, creating }) => (
+          <Toggle key={version} value={String(version)} title={title}>
+            {creating ? <Spinner size="xs" aria-hidden /> : null}v{version}
           </Toggle>
         ))}
       </ToggleGroup>
@@ -72,6 +82,10 @@ export function VideoStageHeader(props: {
         </Badge>
       ) : null}
       <div className="ms-auto flex items-center gap-2">
+        <Button size="compact" variant="ghost-muted" onClick={props.onOpenStyles}>
+          <SwatchBookIcon />
+          <T>Styles</T>
+        </Button>
         <Menu>
           <MenuTrigger render={<Button size="compact" variant="ghost-muted" />}>
             <ScanIcon />
@@ -95,7 +109,7 @@ export function VideoStageHeader(props: {
             </MenuRadioGroup>
           </MenuPopup>
         </Menu>
-        <ExportControl {...props} />
+        <ExportControl {...props} disabled={isShowingCreating} />
       </div>
     </div>
   );
@@ -105,6 +119,7 @@ function ExportControl(props: {
   readonly video: ThreadVideo;
   readonly project: VideoProject;
   readonly version: number;
+  readonly disabled: boolean;
 }) {
   const { video, version } = props;
   const { environmentId } = video.target;
@@ -174,7 +189,11 @@ function ExportControl(props: {
           <T>Download</T>
         </Button>
       ) : null}
-      <Button size="compact" disabled={!canExport} onClick={() => void onExport()}>
+      <Button
+        size="compact"
+        disabled={props.disabled || !canExport}
+        onClick={() => void onExport()}
+      >
         {state?.status === "done" ? (
           <T>Export again</T>
         ) : (

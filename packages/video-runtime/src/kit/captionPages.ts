@@ -112,7 +112,7 @@ export function progress(timeMs: number, fromMs: number, toMs: number): number {
   return Math.min(1, Math.max(0, (timeMs - fromMs) / (toMs - fromMs)));
 }
 
-function visiblePage(pages: VideoWord[][], timeMs: number): VideoWord[] | undefined {
+export function visiblePage(pages: VideoWord[][], timeMs: number): VideoWord[] | undefined {
   return pages.find((page, i) => {
     const first = page[0];
     const last = page[page.length - 1];

@@ -1,0 +1,11 @@
+{
+  "name": "Marquee",
+  "category": "talking-head",
+  "format": "vertical",
+  "summary": "Lime words slide behind the speaker on the original shot. A second, outlined line follows the voice.",
+  "posterMs": 1300,
+  "styleCoords": {
+    "pace": 0.54,
+    "effects": 0.44
+  }
+}

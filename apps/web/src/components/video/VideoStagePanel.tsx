@@ -1,11 +1,12 @@
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import {
   type EnvironmentThreadShell,
+  resolveThreadWorkingStartedAt,
   threadRuntimeIsActive,
 } from "@t3tools/client-runtime/state/models";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { VideoProject } from "@t3tools/contracts/video";
-import { ClapperboardIcon, UploadIcon } from "lucide-react";
+import { ClapperboardIcon, SwatchBookIcon, UploadIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 
 import type { DraftId } from "../../composerDraftStore";
@@ -13,6 +14,7 @@ import { useQuietThreadShellSelector } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { usePreparedConnection } from "../../state/session";
 import { videoEnvironment } from "../../state/video";
+import { useVideoStyles } from "../../videoStylesStore";
 import { useShownVideoVersion } from "../../videoVersionStore";
 import { Button } from "../ui/button";
 import {
@@ -23,13 +25,21 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "../ui/empty";
-import { HalftoneGlassSquircle } from "../ui/image-generation-loader";
 import { useMediaImport } from "./useMediaImport";
 import { type ThreadVideo, useThreadVideo } from "./useThreadVideo";
 import { VideoStage } from "./VideoStage";
 
 const selectIsThreadActive = (shell: EnvironmentThreadShell | null) =>
   threadRuntimeIsActive(shell?.runtime);
+
+const selectCreatingStartedAt = (shell: EnvironmentThreadShell | null) =>
+  shell ? resolveThreadWorkingStartedAt(shell) : null;
+
+const EMPTY_VIDEO_PROJECT: VideoProject = {
+  media: [],
+  versions: [],
+  exports: [],
+};
 
 export type VideoStagePanelProps = {
   readonly threadRef: ScopedThreadRef;
@@ -40,6 +50,7 @@ export function VideoStagePanel(props: VideoStagePanelProps) {
   const gt = useGT();
   const video = useThreadVideo(props.threadRef);
   const isCreating = useQuietThreadShellSelector(props.threadRef, selectIsThreadActive);
+  const creatingStartedAt = useQuietThreadShellSelector(props.threadRef, selectCreatingStartedAt);
   const project = useEnvironmentQuery(video && videoEnvironment.project(video.target));
   if (video === null) {
     return (
@@ -51,21 +62,35 @@ export function VideoStagePanel(props: VideoStagePanelProps) {
     );
   }
   if (project.data === null) {
-    return project.error === null ? null : <VideoNotice title={project.error} />;
+    if (project.error !== null) return <VideoNotice title={project.error} />;
+    if (!isCreating) return null;
+    return (
+      <SelectedVersion
+        {...props}
+        video={video}
+        project={EMPTY_VIDEO_PROJECT}
+        isCreating={isCreating}
+        creatingStartedAt={creatingStartedAt}
+      />
+    );
   }
-  if (project.data.versions.length === 0) {
-    if (isCreating) {
-      return <VideoCreatingNotice />;
-    }
+  if (project.data.versions.length === 0 && !isCreating) {
     return (
       <NoVersionsNotice
         video={video}
+        threadRef={props.threadRef}
         hasFootage={project.data.media.some((file) => file.folder === "main")}
       />
     );
   }
   return (
-    <SelectedVersion {...props} video={video} project={project.data} isCreating={isCreating} />
+    <SelectedVersion
+      {...props}
+      video={video}
+      project={project.data}
+      isCreating={isCreating}
+      creatingStartedAt={creatingStartedAt}
+    />
   );
 }
 
@@ -74,17 +99,27 @@ function SelectedVersion(
     readonly video: ThreadVideo;
     readonly project: VideoProject;
     readonly isCreating: boolean;
+    readonly creatingStartedAt: string | null;
   },
 ) {
-  const { video, project, isCreating } = props;
+  const { video, project, isCreating, creatingStartedAt } = props;
   const { environmentId, input } = video.target;
-  const latest = project.versions.at(-1)?.version ?? 1;
+  const hasSavedVersions = project.versions.length > 0;
+  const lastSavedVersion = project.versions.at(-1)?.version ?? 0;
+  const creatingVersion = isCreating ? lastSavedVersion + 1 : null;
+  const latest = creatingVersion ?? Math.max(1, lastSavedVersion);
   const [version, selectVersion] = useShownVideoVersion(props.threadRef, latest);
+  const isShowingCreating = creatingVersion !== null && version === creatingVersion;
   const view = useEnvironmentQuery(
-    videoEnvironment.version({ environmentId, input: { ...input, version } }),
+    isShowingCreating || !hasSavedVersions
+      ? null
+      : videoEnvironment.version({ environmentId, input: { ...input, version } }),
   );
   const connection = usePreparedConnection(environmentId);
-  if (view.data === null && view.error !== null) return <VideoNotice title={view.error} />;
+  const styles = useVideoStyles(props.threadRef);
+  if (!isShowingCreating && hasSavedVersions && view.data === null && view.error !== null) {
+    return <VideoNotice title={view.error} />;
+  }
   if (connection._tag === "None") return null;
   const { httpBaseUrl } = connection.value;
   return (
@@ -93,35 +128,13 @@ function SelectedVersion(
       composerDraftTarget={props.composerDraftTarget}
       project={project}
       version={version}
-      view={view.data}
-      isCreating={isCreating}
+      creatingVersion={creatingVersion}
+      creatingStartedAt={creatingStartedAt}
+      view={isShowingCreating ? null : view.data}
       resolveUrl={(relativeUrl) => resolveAssetUrl(httpBaseUrl, relativeUrl) ?? ""}
       onSelectVersion={selectVersion}
+      onOpenStyles={() => styles.setOpen(true)}
     />
-  );
-}
-
-function VideoCreatingNotice() {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 p-4">
-      <div className="[container-type:size] relative flex min-h-0 w-full flex-1 items-center justify-center">
-        <div
-          role="status"
-          className="relative aspect-[9/16] w-[min(100cqw,56.25cqh)] overflow-hidden rounded-xl bg-black"
-        >
-          <HalftoneGlassSquircle size="full" variant="stage" interactive>
-            <div className="flex max-w-56 flex-col items-center gap-1 rounded-xl bg-black/55 px-4 py-2.5 text-center text-white backdrop-blur-sm">
-              <span className="font-medium text-sm">
-                <T>Creating video…</T>
-              </span>
-              <span className="text-white/75 text-xs">
-                <T>Your first cut will open here as soon as it is ready.</T>
-              </span>
-            </div>
-          </HalftoneGlassSquircle>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -139,8 +152,13 @@ function VideoNotice(props: { readonly title: string; readonly children?: React.
   );
 }
 
-function NoVersionsNotice(props: { readonly video: ThreadVideo; readonly hasFootage: boolean }) {
+function NoVersionsNotice(props: {
+  readonly video: ThreadVideo;
+  readonly threadRef: ScopedThreadRef;
+  readonly hasFootage: boolean;
+}) {
   const gt = useGT();
+  const styles = useVideoStyles(props.threadRef);
   const { environmentId, input } = props.video.target;
   const media = useMediaImport(environmentId, input.cwd);
   if (props.hasFootage) {
@@ -149,6 +167,12 @@ function NoVersionsNotice(props: { readonly video: ThreadVideo; readonly hasFoot
         <EmptyDescription>
           <T>Say in the chat what you want. The first cut opens here.</T>
         </EmptyDescription>
+        <EmptyContent>
+          <Button variant="outline" onClick={() => styles.setOpen(true)}>
+            <SwatchBookIcon />
+            <T>Browse styles</T>
+          </Button>
+        </EmptyContent>
       </VideoNotice>
     );
   }

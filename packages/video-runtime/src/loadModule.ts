@@ -24,6 +24,7 @@ export function loadDesign(code: string, modules: Record<string, unknown>): Desi
   if (typeof design.tokens !== "object" || design.tokens === null)
     throw new Error("the design module must export tokens as an object");
   return {
+    ...design,
     tokens: design.tokens,
     Captions: component(design.Captions, "Captions"),
     Title: component(design.Title, "Title"),

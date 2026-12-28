@@ -14,7 +14,12 @@ import { getSpeechModel } from "../speech/model.ts";
 import { loadNativeWordTranscriber } from "../speech/native.ts";
 import * as SpeechModelStore from "../speech/SpeechModelStore.ts";
 import * as Ffmpeg from "./Ffmpeg.ts";
-import { clipWordsToSpeech } from "./timeline.ts";
+import {
+  SPEECH_AUDIO_VERSION,
+  analyzeSpeechAudio,
+  computeEnergyEnvelope,
+  refineWordsToAudio,
+} from "./speechAudio.ts";
 
 const WORD_TIMING_MODEL_ID = "handy-computer/parakeet-tdt-0.6b-v3-gguf";
 const SAMPLES_PER_MS = 16;
@@ -29,7 +34,6 @@ export class VideoTranscriber extends Context.Service<
     readonly transcribe: (input: {
       readonly file: string;
       readonly durationMs: number;
-      readonly pauses: ReadonlyArray<VideoPause>;
     }) => Effect.Effect<VideoTranscript, VideoError>;
   }
 >()("t3/video/VideoTranscriber") {}
@@ -63,7 +67,7 @@ const make = Effect.gen(function* () {
   const transcribe: VideoTranscriber["Service"]["transcribe"] = Effect.fn(
     "VideoTranscriber.transcribe",
   )(
-    function* ({ file, durationMs, pauses }) {
+    function* ({ file, durationMs }) {
       const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-video-speech-" });
       const pcmFile = path.join(directory, "speech.f32");
       yield* ffmpeg.run([
@@ -76,8 +80,10 @@ const make = Effect.gen(function* () {
       ]);
       const bytes = yield* fileSystem.readFile(pcmFile);
       const pcm = new Float32Array(new Uint8Array(bytes).buffer);
+      const envelope = computeEnergyEnvelope(pcm, SAMPLES_PER_MS * 1_000);
+      const analysis = analyzeSpeechAudio(envelope);
       const model = yield* loadModel;
-      const words = yield* Effect.forEach(speechChunks(durationMs, pauses), (chunk) =>
+      const words = yield* Effect.forEach(speechChunks(durationMs, analysis.pauses), (chunk) =>
         Effect.tryPromise({
           try: () =>
             model.transcribeWords(
@@ -86,7 +92,13 @@ const make = Effect.gen(function* () {
           catch: failed("The speech could not be transcribed."),
         }).pipe(Effect.map((heard) => heard.map((word) => shift(word, chunk.startMs)))),
       );
-      return { language: null, words: clipWordsToSpeech(words.flat(), pauses), pauses };
+      return {
+        language: null,
+        words: refineWordsToAudio(words.flat(), analysis, envelope),
+        pauses: [...analysis.pauses],
+        refined: true,
+        refinedVersion: SPEECH_AUDIO_VERSION,
+      };
     },
     Effect.scoped,
     Effect.catchTags({

@@ -1,0 +1,53 @@
+{
+  "fps": 30,
+  "durationMs": 10200,
+  "cutaways": [],
+  "words": [
+    { "text": "Каждый", "startMs": 60, "endMs": 380 },
+    { "text": "второй", "startMs": 400, "endMs": 760 },
+    { "text": "клиент", "startMs": 780, "endMs": 1180 },
+    { "text": "уходит", "startMs": 1200, "endMs": 1580 },
+    { "text": "молча.", "startMs": 1600, "endMs": 2100 },
+    { "text": "Мы", "startMs": 2620, "endMs": 2760 },
+    { "text": "спросили", "startMs": 2780, "endMs": 3240 },
+    { "text": "двести", "startMs": 3620, "endMs": 4000 },
+    { "text": "человек", "startMs": 4020, "endMs": 4440 },
+    { "text": "и", "startMs": 4460, "endMs": 4540 },
+    { "text": "узнали", "startMs": 4560, "endMs": 4940 },
+    { "text": "почему.", "startMs": 4960, "endMs": 5380 },
+    { "text": "Долго", "startMs": 6000, "endMs": 6350 },
+    { "text": "отвечаем.", "startMs": 6370, "endMs": 6900 },
+    { "text": "Путаем", "startMs": 7100, "endMs": 7450 },
+    { "text": "сроки.", "startMs": 7470, "endMs": 7900 },
+    { "text": "Забываем", "startMs": 8200, "endMs": 8600 },
+    { "text": "обещания.", "startMs": 8620, "endMs": 9200 }
+  ],
+  "slots": [
+    {
+      "id": "title",
+      "startMs": 0,
+      "endMs": 2500,
+      "content": { "kind": "title", "text": "Почему клиенты уходят молча" }
+    },
+    {
+      "id": "stat",
+      "startMs": 3500,
+      "endMs": 5500,
+      "content": { "kind": "stat_card", "value": "200", "label": "честных ответов" }
+    },
+    {
+      "id": "points",
+      "startMs": 5700,
+      "endMs": 10200,
+      "content": {
+        "kind": "points",
+        "heading": "Три причины",
+        "items": [
+          { "text": "Долго отвечаем", "startMs": 6000 },
+          { "text": "Путаем сроки", "startMs": 7100 },
+          { "text": "Забываем обещания", "startMs": 8200 }
+        ]
+      }
+    }
+  ]
+}

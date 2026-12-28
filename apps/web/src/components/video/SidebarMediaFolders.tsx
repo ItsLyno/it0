@@ -1,4 +1,6 @@
+import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import {
   VIDEO_MEDIA_FOLDERS,
   VideoMediaFolder,
@@ -11,6 +13,7 @@ import { useState, type DragEvent, type ReactNode } from "react";
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "../../composerDraftStore";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { readLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
 import { useSidebarPendingFileDropStore } from "../../sidebarPendingFileDropStore";
 import { useEnvironmentQuery } from "../../state/query";
@@ -29,7 +32,6 @@ const MEDIA_EXPANDED_KEY = "t3code:sidebar:media-expanded";
 const OPEN_MEDIA_FOLDER_KEY = "t3code:sidebar:media-open-folder";
 const OpenMediaFolder = Schema.NullOr(VideoMediaFolder);
 
-/** The footage of the open video's project. */
 export function SidebarMediaFolders(props: {
   readonly threadRef: ScopedThreadRef | null;
   readonly composerTarget: ComposerThreadTarget | null;
@@ -47,7 +49,6 @@ export function SidebarMediaFolders(props: {
   );
 }
 
-/** A chat without a project has no folder before its first message, so clips go with that message. */
 function UnsentMedia(props: { readonly composerTarget: ComposerThreadTarget }) {
   const attach = (files: File[]) => {
     if (files.length === 0) return;
@@ -116,13 +117,67 @@ function MediaLibrary(props: {
   const { environmentId, input } = target;
   const { data, error } = useEnvironmentQuery(videoEnvironment.project(target));
   const gt = useGT();
+  const m = useMessages();
   const [expanded, setExpanded] = useLocalStorage(MEDIA_EXPANDED_KEY, true, Schema.Boolean);
   const [openFolder, setOpenFolder] = useLocalStorage(OPEN_MEDIA_FOLDER_KEY, null, OpenMediaFolder);
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const [renamingKey, setRenamingKey] = useState<string | null>(null);
+  const [draggingFile, setDraggingFile] = useState<VideoMediaFile | null>(null);
+  const [dragOverFolder, setDragOverFolder] = useState<VideoMediaFolder | null>(null);
   const { uploading, canImport, addFiles, pick } = useMediaImport(environmentId, input.cwd);
-  const { canEdit, move } = useMediaActions(environmentId, input.cwd);
+  const { canEdit, move, rename } = useMediaActions(environmentId, input.cwd);
   const media = data?.media ?? [];
   const openFile = media.find(({ mediaKey }) => mediaKey === openKey);
+
+  const openTileContextMenu = (
+    file: VideoMediaFile,
+    position: { readonly x: number; readonly y: number },
+  ) => {
+    const api = readLocalApi();
+    if (!api) return;
+    const moveTargets = VIDEO_MEDIA_FOLDERS.filter((folder) => folder !== file.folder);
+    const items: ContextMenuItem[] = [
+      { id: "rename", label: gt`Rename`, disabled: !canEdit },
+      {
+        id: "move",
+        label: gt`Move to`,
+        disabled: !canEdit,
+        children: moveTargets.map((folder) => ({
+          id: `move:${folder}`,
+          label: m(MEDIA_FOLDER_LABELS[folder]),
+        })),
+      },
+      { id: "mention", label: gt`Add to message`, separatorBefore: true },
+      {
+        id: "remove",
+        label: gt`Remove`,
+        destructive: true,
+        separatorBefore: true,
+        disabled: !canEdit,
+      },
+    ];
+    void settlePromise(async () => {
+      const clicked = await api.contextMenu.show(items, position, "mouse");
+      if (clicked === null) return;
+      if (clicked === "rename") {
+        setRenamingKey(file.mediaKey);
+        return;
+      }
+      if (clicked === "mention") {
+        mentionMedia(props.composerTarget, file);
+        return;
+      }
+      if (clicked === "remove") {
+        void move(file.mediaKey, null);
+        return;
+      }
+      if (clicked.startsWith("move:")) {
+        const destination = clicked.slice("move:".length) as VideoMediaFolder;
+        void move(file.mediaKey, destination);
+      }
+    });
+  };
+
   return (
     <MediaSection canDrop={canImport} onDrop={(files) => void addFiles("main", files)}>
       <div className="flex shrink-0 items-center pe-0.5">
@@ -168,10 +223,21 @@ function MediaLibrary(props: {
                 expanded={isOpen}
                 canImport={canImport}
                 canMove={canEdit}
+                draggingFile={draggingFile}
+                mediaDragOver={dragOverFolder === folder}
+                onMediaDragOver={(over) =>
+                  setDragOverFolder((current) =>
+                    over ? folder : current === folder ? null : current,
+                  )
+                }
                 onToggle={() => setOpenFolder(isOpen ? null : folder)}
                 onPick={() => pick(folder)}
                 onAddFiles={(added) => void addFiles(folder, added)}
-                onMoveHere={(mediaKey) => void move(mediaKey, folder)}
+                onMoveHere={(mediaKey) => {
+                  setDraggingFile(null);
+                  setDragOverFolder(null);
+                  void move(mediaKey, folder);
+                }}
               >
                 {files.map((file) => (
                   <MediaTile
@@ -179,7 +245,20 @@ function MediaLibrary(props: {
                     environmentId={environmentId}
                     cwd={input.cwd}
                     file={file}
+                    dragging={draggingFile?.mediaKey === file.mediaKey}
+                    renaming={renamingKey === file.mediaKey}
                     onOpen={() => setOpenKey(file.mediaKey)}
+                    onContextMenu={(_event, position) => openTileContextMenu(file, position)}
+                    onDragStart={(dragged) => setDraggingFile(dragged)}
+                    onDragEnd={() => {
+                      setDraggingFile(null);
+                      setDragOverFolder(null);
+                    }}
+                    onCommitRename={(draftName) => {
+                      setRenamingKey(null);
+                      void rename(file, draftName);
+                    }}
+                    onCancelRename={() => setRenamingKey(null)}
                   />
                 ))}
               </MediaFolder>
@@ -193,6 +272,7 @@ function MediaLibrary(props: {
           cwd={input.cwd}
           file={openFile}
           onClose={() => setOpenKey(null)}
+          onRenamed={(nextKey) => setOpenKey(nextKey)}
           onAddToMessage={() => mentionMedia(props.composerTarget, openFile)}
         />
       ) : null}
@@ -207,47 +287,74 @@ function MediaFolder(props: {
   readonly expanded: boolean;
   readonly canImport: boolean;
   readonly canMove: boolean;
+  readonly draggingFile: VideoMediaFile | null;
+  readonly mediaDragOver: boolean;
+  readonly onMediaDragOver: (over: boolean) => void;
   readonly onToggle: () => void;
   readonly onPick: () => void;
   readonly onAddFiles: (files: ReadonlyArray<File>) => void;
   readonly onMoveHere: (mediaKey: string) => void;
   readonly children: ReactNode;
 }) {
-  const { folder, files, progress, expanded, canImport, canMove } = props;
+  const {
+    folder,
+    files,
+    progress,
+    expanded,
+    canImport,
+    canMove,
+    draggingFile,
+    mediaDragOver,
+    onMediaDragOver,
+  } = props;
   const gt = useGT();
   const m = useMessages();
   const label = m(MEDIA_FOLDER_LABELS[folder]);
-  const [dragActive, setDragActive] = useState(false);
+  const [fileDragActive, setFileDragActive] = useState(false);
   const fileDrop = makeWorkspaceFileDropHandlers({
-    setDragActive: (active) => setDragActive(active && canImport),
+    setDragActive: (active) => setFileDragActive(active && canImport),
     addFiles: (dropped) => {
       if (canImport) props.onAddFiles(dropped);
     },
     addFolders: () => {},
   });
   const takesMedia = (event: DragEvent) =>
-    canMove && event.dataTransfer.types.includes(MEDIA_DRAG_TYPE);
+    canMove &&
+    (draggingFile !== null
+      ? draggingFile.folder !== folder
+      : event.dataTransfer.types.includes(MEDIA_DRAG_TYPE));
+  const highlighted = fileDragActive || (mediaDragOver && draggingFile?.folder !== folder);
   return (
     <li
-      onDragEnter={fileDrop.onDragEnter}
+      onDragEnter={(event) => {
+        if (!takesMedia(event)) return fileDrop.onDragEnter(event);
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        onMediaDragOver(true);
+      }}
       onDragOver={(event) => {
         if (!takesMedia(event)) return fileDrop.onDragOver(event);
         event.preventDefault();
         event.dataTransfer.dropEffect = "move";
-        setDragActive(true);
+        onMediaDragOver(true);
       }}
       onDragLeave={(event) => {
         if (!takesMedia(event)) return fileDrop.onDragLeave(event);
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragActive(false);
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          onMediaDragOver(false);
+        }
       }}
       onDrop={(event) => {
         if (!takesMedia(event)) return fileDrop.onDrop(event);
         event.preventDefault();
-        setDragActive(false);
-        const mediaKey = event.dataTransfer.getData(MEDIA_DRAG_TYPE);
-        if (!files.some((file) => file.mediaKey === mediaKey)) props.onMoveHere(mediaKey);
+        onMediaDragOver(false);
+        const mediaKey =
+          event.dataTransfer.getData(MEDIA_DRAG_TYPE) || draggingFile?.mediaKey || "";
+        if (mediaKey !== "" && !files.some((file) => file.mediaKey === mediaKey)) {
+          props.onMoveHere(mediaKey);
+        }
       }}
-      className={cn("rounded-md", dragActive && "bg-accent ring-1 ring-ring ring-inset")}
+      className={cn("rounded-md", highlighted && "bg-accent ring-1 ring-ring ring-inset")}
     >
       <div className="group/media-folder relative flex items-center">
         <button

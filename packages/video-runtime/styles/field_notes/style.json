@@ -1,0 +1,11 @@
+{
+  "name": "Field Notes",
+  "category": "talking-head",
+  "format": "vertical",
+  "summary": "A cream notebook, a tilted photograph and hand-drawn marker strokes that underline each lesson.",
+  "posterMs": 1300,
+  "styleCoords": {
+    "pace": 0.4,
+    "effects": 0.55
+  }
+}

@@ -10,7 +10,9 @@ Rules:
 - Time comes only from useCurrentFrame(). No Date, no Math.random (use random(seed) from remotion), no fetch,
   no eval, no window or document.
 - Sizes are in output pixels; multiply by useUnit() to stay proportional across formats.
-- Fonts: the families in tokens.fonts from "@studio/design"; "Onest", "Playfair Display" and "Unbounded" are loaded.
+- Fonts: the families in tokens.fonts from "@studio/design". Loaded, all with Cyrillic: "Golos Text", "Roboto Condensed",
+  "Sofia Sans Extra Condensed", "Rubik", "TikTok Sans", "Onest", "Unbounded", "Dela Gothic One", "Literata" (with a true
+  italic), "Prata", "Playfair Display", "PT Mono", "Caveat" and "Neucha" (handwriting). No others.
 
 @studio/design — the design system of the video, written as code:
 
@@ -18,6 +20,7 @@ Rules:
 - <Captions /> — the spoken words, styled by the design system.
 - <Title text timeMs durationMs /> — the hook title; timeMs runs from 0 while it is on screen.
 - <StatCard value label timeMs durationMs />.
+- <Points heading items timeMs durationMs /> — a list; styles from the catalog have it.
 - <BrollFrame cutaway /> — the frame around a framed cutaway.
 - Any other export you see in its code (transitions, grades, lower thirds) is part of the design system too.
 
@@ -25,20 +28,48 @@ Rules:
 
 - <Cut segmentStyle={(segment, index) => CSSProperties} /> — the edited footage: every segment of the cut in
   order with its sound, plus the cutaways in their rects. Wrap it in elements with transforms or filters, or style
-  each segment, to zoom, shake, recolour or transition.
-- useTimeline() → { fps, width, height, durationMs, segments, cutaways, words, slots }
+  each segment, to zoom, shake or transition. The runtime grades the footage and mixes music and effects once per composition.
+- useTimeline() → { fps, width, height, durationMs, segments, cutaways, words, slots, color?, music?, sfx? }
   - segments: [{ id, mediaKey, sourceStartMs, sourceEndMs, atMs, cropCenterXPermille, zoom, cutout? }] — source time
     sourceStartMs–sourceEndMs of the file mediaKey plays at output time atMs.
   - cutaways: [{ id, mediaKey, layout: "fullscreen" | "frame", rect: { x, y, width, height }, sourceStartMs, startMs, endMs }]
   - words: [{ text, startMs, endMs }] — the spoken words in output time.
-  - slots: [{ id, startMs, endMs, content }]; content is { kind: "title", text }, { kind: "stat_card", value, label }
-    or { kind: "scene", name, layer?, steps: [{ id, startMs }] }
+  - slots: [{ id, startMs, endMs, content }]; content is { kind: "title", text }, { kind: "stat_card", value, label },
+    { kind: "points", heading?, items: [{ text, startMs }] } or { kind: "scene", name, layer?, steps: [{ id, startMs }] }
 - useWords() → words with startFrame and endFrame.
 - useMsToFrame() → (ms) => frame. useTimeMs() → the current time in ms. useUnit() → 1 when the short side is 1080 px.
-- <Slots title={Title} statCard={StatCard} scenes={{ name: Component }} layer /> draws the slots on screen with the
+- <Slots title={Title} statCard={StatCard} points={Points} scenes={{ name: Component }} layer /> draws the slots on screen with the
   given components. layer is "front" (default: titles, cards and scenes in front) or "behind" (scenes with that layer);
   a look with scenes behind the person needs both.
   <BrollFrames frame={BrollFrame} /> draws a frame around every framed cutaway on screen.
+
+Layouts:
+
+- useFrame() → { x, y, width, height, tall }. tall is true in a vertical video. A look works in both formats.
+- <Window box zoom faceAt personAt person style footageStyle /> — the footage inside box { x, y, width, height }, keeping
+  the face in it. faceAt is the height of the face in the footage, 0 to 1; personAt is where the person stands in the box.
+  With `person`, only the cut-out person. Use it instead of <Cut />; draw the sound-bearing one once.
+- between(boxA, boxB, share) → a box on the way from one to the other.
+- useBoard() → 0 while nobody shows graphics, 1 while a slot is on, eased; it stays up between slots less than 0.7 s apart.
+- useHasPerson() → true while the segment on screen has `cutout: true`. Give a layout without it too.
+- <Broll box /> — framed cutaways in their own rects, or all in `box`. <Window /> leaves them out, so add it.
+
+Words:
+
+- usePhrase({ words, chars, lines }) → { index, sinceMs, words: [{ text, said, active, strong, sinceMs }] } or undefined:
+  the piece of speech on screen now, for captions of your own. strong marks its number or longest word.
+- <FitBlock text width height maxSize family weight lineHeight tracking lineStyle /> — text broken into balanced lines at the
+  largest size that fits. fitLines(…) → { size, lines } for the same without drawing.
+
+Materials:
+
+- <Grain color amount bite frequency octaves scale /> — noise as paper, wood ([0.01, 0.35]), dust; grain(…) is the CSS image,
+  also good as maskImage for worn ink and chalk.
+- torn({ width, height, seed, depth, edges }) → a clipPath with torn edges.
+- <Ink><Stroke d color width shown /></Ink> — a line drawn from 0 to 1. sketchLine(from, to, seed, wobble) and
+  sketchLoop(box, seed, wobble) → d of a line and a circle drawn by hand.
+- useHold(perSecond) → a counter that ticks that often, for stop motion. jitter(seed, reach) → a fixed random offset.
+- ramp(sinceMs, lengthMs) → 0 to 1, linear; put an Easing around it.
 
 Scenes — graphics you write for one phrase, moved by its words:
 

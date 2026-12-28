@@ -1,19 +1,19 @@
-import { VideoError, type VideoPause, type VideoProbe } from "@t3tools/contracts/video";
+import { VideoError, type VideoProbe } from "@t3tools/contracts/video";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../processRunner.ts";
-import { PAUSE_MIN_MS } from "./timeline.ts";
 
-const LOUDNESS_TARGET = "I=-14:TP=-1.5:LRA=11";
-const SILENCE_LEVEL = "-35dB";
+const TARGET_LUFS = -14;
+const MAX_GAIN_DB = 24;
 const IMAGE_CODECS = new Set(["png", "mjpeg", "webp", "gif", "bmp", "tiff"]);
 const QUIET = ["-hide_banner", "-nostdin", "-y"];
 
 export const flags = (line: string) => line.split(" ");
+
+export const MAC_DECODER = flags("-hwaccel videotoolbox");
 
 const ProbeOutput = Schema.fromJsonString(
   Schema.Struct({
@@ -37,24 +37,11 @@ const ProbeOutput = Schema.fromJsonString(
 );
 const decodeProbe = Schema.decodeUnknownEffect(ProbeOutput);
 
-const Loudness = Schema.fromJsonString(
-  Schema.Struct({
-    input_i: Schema.NumberFromString,
-    input_tp: Schema.NumberFromString,
-    input_lra: Schema.NumberFromString,
-    input_thresh: Schema.NumberFromString,
-    target_offset: Schema.NumberFromString,
-  }),
-);
-const decodeLoudness = Schema.decodeUnknownEffect(Loudness);
-
 export class Ffmpeg extends Context.Service<
   Ffmpeg,
   {
     readonly run: (args: ReadonlyArray<string>) => Effect.Effect<string, VideoError>;
     readonly probe: (file: string) => Effect.Effect<VideoProbe, VideoError>;
-    readonly pauses: (file: string) => Effect.Effect<ReadonlyArray<VideoPause>, VideoError>;
-    /** Brings the first audio stream to -14 LUFS after `filters`; other streams are copied. */
     readonly normalizeLoudness: (input: {
       readonly source: string;
       readonly target: string;
@@ -138,63 +125,33 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const pauses: Ffmpeg["Service"]["pauses"] = Effect.fn("Ffmpeg.pauses")(function* (file) {
-    const report = yield* run([
-      "-i",
-      file,
-      "-vn",
-      "-af",
-      `silencedetect=n=${SILENCE_LEVEL}:d=${PAUSE_MIN_MS / 1_000}`,
-      ...flags("-f null -"),
-    ]);
-    return parsePauses(report);
-  });
-
   const normalizeLoudness: Ffmpeg["Service"]["normalizeLoudness"] = Effect.fn(
     "Ffmpeg.normalizeLoudness",
   )(function* ({ source, target, filters, outputArgs }) {
-    const measureChain = [...filters, `loudnorm=${LOUDNESS_TARGET}:print_format=json`].join(",");
+    const measureChain = [...filters, "ebur128=framelog=quiet"].join(",");
     const report = yield* run(["-i", source, "-vn", "-af", measureChain, "-f", "null", "-"]);
-    const measured = yield* decodeLoudness(
-      report.slice(report.lastIndexOf("{"), report.lastIndexOf("}") + 1),
-    ).pipe(Effect.option);
-    const normalize = Option.match(
-      Option.filter(measured, ({ input_i }) => Number.isFinite(input_i) && input_i > -70),
-      {
-        onNone: () => [],
-        onSome: (loudness) => [
-          [
-            `loudnorm=${LOUDNESS_TARGET}:linear=true`,
-            `measured_I=${loudness.input_i}`,
-            `measured_TP=${loudness.input_tp}`,
-            `measured_LRA=${loudness.input_lra}`,
-            `measured_thresh=${loudness.input_thresh}`,
-            `offset=${loudness.target_offset}`,
-          ].join(":"),
-        ],
-      },
-    );
+    const integrated = parseIntegratedLoudness(report);
+    const normalize =
+      integrated !== undefined && Number.isFinite(integrated) && integrated > -70
+        ? [
+            `volume=${Math.max(-MAX_GAIN_DB, Math.min(MAX_GAIN_DB, TARGET_LUFS - integrated)).toFixed(2)}dB`,
+            "alimiter=limit=-1.5dB:attack=5:release=50",
+          ]
+        : [];
     const chain = [...filters, ...normalize, "aresample=48000"].join(",");
     yield* run(["-i", source, "-af", chain, ...outputArgs, target]);
   });
 
-  return Ffmpeg.of({ run, probe, pauses, normalizeLoudness });
+  return Ffmpeg.of({ run, probe, normalizeLoudness });
 });
 
 export const layer = Layer.effect(Ffmpeg, make);
 
-function parsePauses(report: string): Array<VideoPause> {
-  const found: Array<VideoPause> = [];
-  let startMs: number | undefined;
-  for (const [, edge, seconds] of report.matchAll(/silence_(start|end): (-?[\d.]+)/g)) {
-    const atMs = Math.max(0, Math.round(Number(seconds) * 1_000));
-    if (edge === "start") startMs = atMs;
-    else if (startMs !== undefined) {
-      found.push({ startMs, endMs: atMs });
-      startMs = undefined;
-    }
-  }
-  return found;
+export function parseIntegratedLoudness(report: string): number | undefined {
+  const match = /Integrated loudness:\s+I:\s*(-?[\d.]+)\s*LUFS/u.exec(report);
+  if (!match?.[1]) return undefined;
+  const value = Number(match[1]);
+  return Number.isFinite(value) ? value : undefined;
 }
 
 function frameRate(ratio: string | undefined): number {

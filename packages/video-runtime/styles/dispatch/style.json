@@ -1,0 +1,11 @@
+{
+  "name": "Dispatch",
+  "category": "shorts",
+  "format": "vertical",
+  "summary": "An editorial collage of photographs, paper slips, blue serif headlines and pictograms.",
+  "posterMs": 1300,
+  "styleCoords": {
+    "pace": 0.5,
+    "effects": 0.53
+  }
+}

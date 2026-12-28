@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import DEFAULT_LOOK from "../../looks/default.tsx?raw";
-import DESIGN from "../../designs/editorial.tsx?raw";
+import DESIGN from "../../designs/bold_creator.tsx?raw";
 import { emptyTimeline, speech } from "../fixtures.ts";
 import { PreviewFrame } from "./PreviewFrame.tsx";
 import type { FrameMessage, ParentMessage, ShownVersion } from "./protocol.ts";
@@ -42,7 +42,7 @@ test("the frame says it is ready and shows the look it is sent at the requested 
   fromParent({ type: "show", ...shown });
   fromParent({ type: "seek", frame: 21 });
 
-  expect(screen.getByText("трёх")).toBeTruthy();
+  expect(screen.getByText("ТРЁХ")).toBeTruthy();
 });
 
 test("the frame tells the parent where the playhead is after a seek", async () => {
@@ -93,5 +93,5 @@ test("messages from anything but the parent window are ignored", () => {
     );
   });
 
-  expect(screen.queryByText("Мы")).toBeNull();
+  expect(screen.queryByText("МЫ")).toBeNull();
 });

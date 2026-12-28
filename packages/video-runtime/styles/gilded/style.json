@@ -1,0 +1,11 @@
+{
+  "name": "Gilded",
+  "category": "talking-head",
+  "format": "vertical",
+  "summary": "Ivory pull quotes, gold word-by-word highlights and a soft pool of light behind the speaker.",
+  "posterMs": 1300,
+  "styleCoords": {
+    "pace": 0.28,
+    "effects": 0.38
+  }
+}

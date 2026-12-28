@@ -6,6 +6,7 @@ import {
   type VideoImportInput,
   type VideoMark,
   type VideoPreviewMedia,
+  type VideoStyleList,
 } from "@t3tools/contracts/video";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -28,6 +29,7 @@ import * as VideoRenderer from "./VideoRenderer.ts";
 import { unusedFile } from "./unusedFile.ts";
 import type * as VideoMedia from "./VideoMedia.ts";
 import * as VideoStudio from "./VideoStudio.ts";
+import type * as VideoStyles from "./VideoStyles.ts";
 
 const PREVIEW_PAGE_PATH = "/api/video/preview.html";
 const PREVIEW_SCRIPT_PATH = "/api/video/preview.js";
@@ -84,6 +86,19 @@ export const videoPreviewMedia = Effect.fn("video.previewMedia")(function* (
       relativeUrl: yield* fileUrl(source.filmstripFile),
     },
   } satisfies VideoPreviewMedia;
+});
+
+export const videoStyleList = Effect.fn("video.styleList")(function* (
+  styles: ReadonlyArray<VideoStyles.ListedStyle>,
+) {
+  const url = (file: string | null) => (file === null ? Effect.succeed(null) : fileUrl(file));
+  return {
+    styles: yield* Effect.forEach(styles, ({ posterFile, clipFile, ...style }) =>
+      Effect.all({ posterUrl: url(posterFile), clipUrl: url(clipFile) }).pipe(
+        Effect.map((urls) => ({ ...style, ...urls })),
+      ),
+    ),
+  } satisfies VideoStyleList;
 });
 
 export const videoVersionView = Effect.fn("video.versionView")(function* (

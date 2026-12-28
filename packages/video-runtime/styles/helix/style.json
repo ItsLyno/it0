@@ -1,0 +1,11 @@
+{
+  "name": "Helix",
+  "category": "talking-head",
+  "format": "vertical",
+  "summary": "A lime ribbon winds behind the speaker. Cream notes build into a full-screen sequence.",
+  "posterMs": 1300,
+  "styleCoords": {
+    "pace": 0.48,
+    "effects": 0.84
+  }
+}

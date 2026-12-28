@@ -10,17 +10,25 @@ import {
   type VideoStory,
   type VideoTimelineSpec,
 } from "@t3tools/contracts/video";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
+import * as ServerConfig from "../config.ts";
+import * as Ffmpeg from "./Ffmpeg.ts";
 import * as PersonCutout from "./PersonCutout.ts";
 import { runtimeDirectory } from "./runtimeDirectory.ts";
 import * as VideoMedia from "./VideoMedia.ts";
 import * as VideoRenderer from "./VideoRenderer.ts";
 import * as VideoStudio from "./VideoStudio.ts";
+import * as VideoStyles from "./VideoStyles.ts";
+import * as VideoTranscriber from "./VideoTranscriber.ts";
 
 const probe: VideoProbe = {
   kind: "video",
@@ -71,15 +79,28 @@ const layerMedia = Layer.effect(
             ),
           ),
         ).pipe(Effect.map((files) => files.flat())),
-      find: (root, key) =>
-        Effect.succeed(key === "media/main/take.mp4" ? Option.some(take(root)) : Option.none()),
+      find: (root, key) => {
+        if (key === "media/extras/bed.wav") {
+          return Effect.succeedSome({
+            ...take(root),
+            mediaKey: key,
+            probe: { ...probe, kind: "audio" as const },
+            transcript: null,
+          });
+        }
+        return Effect.succeed(
+          key === "media/main/take.mp4" ? Option.some(take(root)) : Option.none(),
+        );
+      },
       ingest: (root, key) =>
         key.includes("broken")
           ? Effect.fail(failed)
-          : Effect.sync(() => {
-              prepared.add(`${root}/${key}`);
-              return take(root);
-            }),
+          : key.includes("crash")
+            ? Effect.die(new Error("boom"))
+            : Effect.sync(() => {
+                prepared.add(`${root}/${key}`);
+                return take(root);
+              }),
       extractFrame: () => Effect.void,
       cutClip: () => Effect.void,
     });
@@ -95,6 +116,13 @@ const layerRenderer = Layer.effect(
       renderStills: () => Effect.void,
       renderVideo: (_version, target) =>
         fileSystem.writeFileString(target, "video").pipe(Effect.orDie),
+      drawStyle: (folder, what) =>
+        (what === "clip"
+          ? fileSystem.writeFileString(`${folder}/clip.mp4`, "clip")
+          : fileSystem
+              .makeDirectory(`${folder}/frames`)
+              .pipe(Effect.andThen(fileSystem.writeFileString(`${folder}/frames/0ms.jpg`, "0")))
+        ).pipe(Effect.orDie),
     });
   }),
 );
@@ -105,7 +133,9 @@ const layerCutout = Layer.succeed(PersonCutout.PersonCutout, {
     ),
 });
 const layerStudio = VideoStudio.layer.pipe(
+  Layer.provideMerge(VideoStyles.layer),
   Layer.provide(Layer.mergeAll(layerMedia, layerRenderer, layerCutout)),
+  Layer.provide(ServerConfig.layerTest("/", { prefix: "t3-video-styles-" })),
   Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
 );
 
@@ -170,7 +200,7 @@ it.layer(layerStudio)("VideoStudio", (it) => {
       const second = yield* studio.writeVersion(video("a"), {
         summary: "bigger",
         stage: "final",
-        designPreset: "editorial",
+        style: "blue_desk",
         markIds: ["m1"],
       });
 
@@ -183,7 +213,9 @@ it.layer(layerStudio)("VideoStudio", (it) => {
       expect(yield* studio.readVersion(video("a"), 1)).toEqual(first);
       expect(yield* studio.readVersion(video("a"), 2)).toMatchObject({
         spec,
-        look: first.look,
+        look: expect.stringContaining("Desk"),
+        design: expect.stringContaining("#2347B8"),
+        meta: { style: "blue_desk" },
         marks: [{ id: "m1", note: "bigger" }],
       });
       expect((yield* studio.project(video("a"))).versions.map(({ version }) => version)).toEqual([
@@ -203,7 +235,7 @@ it.layer(layerStudio)("VideoStudio", (it) => {
       const untold = yield* Effect.flip(studio.writeVersion(place, { summary: "", spec }));
       const first = yield* studio.writeVersion(place, { summary: "", ...rough });
       const dressed = yield* Effect.flip(
-        studio.writeVersion(place, { summary: "", designPreset: "editorial" }),
+        studio.writeVersion(place, { summary: "", style: "blue_desk" }),
       );
       const final = yield* studio.writeVersion(place, { summary: "", stage: "final" });
 
@@ -224,9 +256,57 @@ it.layer(layerStudio)("VideoStudio", (it) => {
       const { stage: _, story: __, ...old } = JSON.parse(yield* fileSystem.readFileString(file));
       yield* fileSystem.writeFileString(file, JSON.stringify(old));
 
-      const edited = yield* studio.writeVersion(place, { summary: "", designPreset: "editorial" });
+      const edited = yield* studio.writeVersion(place, { summary: "", style: "blue_desk" });
 
       expect(edited.meta).toMatchObject({ version: 2, stage: "final", story: null });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a learned style joins the catalog, dresses a video and can be taken out", () =>
+    Effect.gen(function* () {
+      const { video, studio } = yield* inProject;
+      const styles = yield* VideoStyles.VideoStyles;
+      const { design, look } = yield* styles.read("tiktok_raw");
+      const before = yield* styles.list;
+      const mine = {
+        id: "my-look",
+        name: "Мой стиль",
+        summary: "Как у меня в ролике",
+        format: "vertical",
+        posterMs: 1_300,
+        guide: "One idea.",
+        styleCoords: { pace: 0.26, effects: 0.44 },
+        look,
+      } as const;
+
+      const taken = yield* Effect.flip(styles.save({ ...mine, id: "blueprint", design }));
+      const broken = yield* Effect.flip(styles.save({ ...mine, design: "export const a = 1;" }));
+      const saved = yield* styles.save({ ...mine, design });
+      const catalog = yield* styles.list;
+      yield* studio.writeVersion(video("a"), { summary: "", ...rough });
+      const final = yield* studio.writeVersion(video("a"), {
+        summary: "",
+        stage: "final",
+        style: "my-look",
+      });
+      const shipped = yield* Effect.flip(styles.remove("blueprint"));
+      yield* styles.remove("my-look");
+
+      expect(taken.message).toContain("comes with the app");
+      expect(broken.message).toContain("must export tokens");
+      expect(saved.frames).toEqual([expect.stringMatching(/my-look\/frames\/0ms\.jpg$/u)]);
+      expect(catalog).toHaveLength(before.length + 1);
+      expect(catalog[0]).toMatchObject({ id: "my-look", category: "learned" });
+      expect(final.meta.style).toBe("my-look");
+      expect(final.meta.styleCoords).toEqual(mine.styleCoords);
+      const override = { pace: 0.8, effects: 0.2 };
+      const adjusted = yield* studio.writeVersion(video("a"), {
+        summary: "Faster",
+        styleCoords: override,
+      });
+      expect(adjusted.meta.styleCoords).toEqual(override);
+      expect(shipped.message).toContain("Only styles learned");
+      expect(yield* styles.list).toEqual(before);
     }).pipe(Effect.scoped),
   );
 
@@ -237,6 +317,23 @@ it.layer(layerStudio)("VideoStudio", (it) => {
     expect(VideoStudio.qcTimes({ durationMs: 10_000, slots, cutaways: [] })).toEqual([
       0, 2_000, 5_000, 9_500,
     ]);
+  });
+
+  it("checks captions in gaps and keeps late graphics in a busy cut", () => {
+    const slots = Array.from({ length: 36 }, (_, index) => ({
+      id: String(index),
+      startMs: 1_000 + index * 1_000,
+      endMs: 2_000 + index * 1_000,
+      content: { kind: "title", text: "Title" } as const,
+    }));
+    const times = VideoStudio.qcTimes({
+      durationMs: 40_000,
+      slots,
+      cutaways: [],
+      words: [{ text: "Opening", startMs: 200, endMs: 600 }],
+    });
+    expect(times.length).toBeLessThanOrEqual(24);
+    expect(times).toEqual(expect.arrayContaining([0, 400, 36_500, 38_000]));
   });
 
   it("the check draws a scene after every step has come in", () => {
@@ -357,17 +454,47 @@ it.layer(layerStudio)("VideoStudio", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("an open panel shows a version another process saved", () =>
+    Effect.gen(function* () {
+      const { video, studio } = yield* inProject;
+      const elsewhere = yield* Effect.provide(VideoStudio.VideoStudio, layerStudio, {
+        local: true,
+      });
+      yield* elsewhere.ensureLayout(video("a").root);
+      const opened = yield* Deferred.make<void>();
+      const shown = yield* studio.subscribe(video("a")).pipe(
+        Stream.tap(() => Deferred.succeed(opened, undefined)),
+        Stream.filter(({ versions }) => versions.length > 0),
+        Stream.runHead,
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(opened);
+
+      yield* elsewhere.writeVersion(video("a"), { summary: "saved elsewhere", ...rough });
+
+      expect(Option.getOrThrow(yield* Fiber.join(shown)).versions).toMatchObject([
+        { version: 1, summary: "saved elsewhere" },
+      ]);
+    }).pipe(Effect.scoped, Effect.timeout("4 seconds"), TestClock.withLive),
+  );
+
   it.effect("footage in the folder prepares itself, and a file that cannot says why", () =>
     Effect.gen(function* () {
       const { root, studio, addFile } = yield* inProject;
       yield* addFile("media/main/take.mp4");
       yield* addFile("media/b-roll/broken.mp4");
+      yield* addFile("media/b-roll/crash.mp4");
 
-      const media = yield* mediaOnceSettled(studio, root);
+      const media = yield* mediaOnceSettled(studio, root).pipe(Effect.timeout("2 seconds"));
 
       expect(media).toMatchObject([
         { mediaKey: "media/main/take.mp4", status: "ready", problem: null },
         { mediaKey: "media/b-roll/broken.mp4", status: "failed", problem: "Not a video." },
+        {
+          mediaKey: "media/b-roll/crash.mp4",
+          status: "failed",
+          problem: "The file could not be prepared.",
+        },
       ]);
     }).pipe(Effect.scoped),
   );
@@ -386,6 +513,31 @@ it.layer(layerStudio)("VideoStudio", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("a final version keeps its soundtrack and grade when reopened or revised", () =>
+    Effect.gen(function* () {
+      const { root, video, studio, addFile } = yield* inProject;
+      const place = video("sound");
+      const music = { mediaKey: "media/extras/bed.wav" };
+      const color = { mood: "Dusk", contrast: 1.1, brightness: 1, saturation: 0.9, warmth: 0.1 };
+      yield* addFile(music.mediaKey);
+      yield* studio.writeVersion(place, { summary: "", ...rough });
+      yield* studio.writeVersion(place, {
+        summary: "",
+        stage: "final",
+        spec: { ...spec, music, color, sfx: [{ sound: "hit", segment: "s1", word: 0 }] },
+      });
+      yield* studio.writeVersion(place, { summary: "New graphics", style: "blue_desk" });
+      const saved = yield* studio.readVersion(place, 3);
+      expect(saved.timeline).toMatchObject({ music, color, sfx: [{ sound: "hit" }] });
+      expect(saved.sources.has(music.mediaKey)).toBe(true);
+      const refused = yield* Effect.flip(studio.moveMedia(root, music.mediaKey, null));
+      expect(refused.message).toContain("A saved version uses bed.wav");
+      const silent = yield* studio.writeVersion(place, { summary: "Remove sound", spec });
+      expect(silent.timeline.music).toBeUndefined();
+      expect(silent.timeline.sfx).toBeUndefined();
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("footage moves between folders until a saved version plays it", () =>
     Effect.gen(function* () {
       const { root, video, studio, addFile, fileSystem } = yield* inProject;
@@ -394,13 +546,196 @@ it.layer(layerStudio)("VideoStudio", (it) => {
       yield* studio.writeVersion(video("a"), { summary: "", ...rough });
 
       yield* studio.moveMedia(root, "media/main/desk.mp4", "b-roll");
-      yield* studio.moveMedia(root, "media/b-roll/desk.mp4", null);
+      yield* studio.moveMedia(root, "media/b-roll/desk.mp4", "b-roll", "office");
+      expect(yield* fileSystem.readDirectory(`${root}/media/b-roll`)).toEqual(["office.mp4"]);
+      yield* studio.moveMedia(root, "media/b-roll/office.mp4", "b-roll", "Office.mp4");
+      expect(yield* fileSystem.readDirectory(`${root}/media/b-roll`)).toEqual(["Office.mp4"]);
+      yield* studio.moveMedia(root, "media/b-roll/Office.mp4", null);
       const refused = yield* Effect.flip(studio.moveMedia(root, "media/main/take.mp4", null));
+      const refusedRename = yield* Effect.flip(
+        studio.moveMedia(root, "media/main/take.mp4", "main", "renamed.mp4"),
+      );
 
       expect(yield* fileSystem.readDirectory(`${root}/media/b-roll`)).toEqual([]);
-      expect(yield* fileSystem.exists(`${root}/.studio/trash/desk.mp4`)).toBe(true);
+      expect(yield* fileSystem.exists(`${root}/.studio/trash/Office.mp4`)).toBe(true);
       expect(refused.message).toBe("A saved version uses take.mp4, so it stays where it is.");
+      expect(refusedRename.message).toBe("A saved version uses take.mp4, so it stays where it is.");
       expect(yield* fileSystem.exists(`${root}/media/main/take.mp4`)).toBe(true);
     }).pipe(Effect.scoped),
   );
 });
+
+it("parses integrated loudness from an ebur128 summary", () => {
+  expect(
+    Ffmpeg.parseIntegratedLoudness(
+      "Summary:\n\n  Integrated loudness:\n    I:         -26.4 LUFS\n",
+    ),
+  ).toBe(-26.4);
+  expect(Ffmpeg.parseIntegratedLoudness("no summary here")).toBeUndefined();
+});
+
+it.effect("VideoMedia resumes from completed cache artifacts instead of restarting from zero", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-video-media-" });
+    yield* fileSystem.makeDirectory(`${root}/media/b-roll`, { recursive: true });
+    yield* fileSystem.writeFileString(`${root}/media/b-roll/clip.mov`, "clip-bytes");
+
+    let normalizeCalls = 0;
+    let proxyCalls = 0;
+    const fakeFfmpeg = Layer.succeed(Ffmpeg.Ffmpeg, {
+      probe: () => Effect.succeed(probe),
+      normalizeLoudness: ({ target }) =>
+        Effect.gen(function* () {
+          normalizeCalls += 1;
+          yield* fileSystem.writeFileString(target, "wav").pipe(Effect.orDie);
+        }),
+      run: (args) =>
+        Effect.gen(function* () {
+          const target = args.at(-1) ?? "";
+          if (target.endsWith(".mp4")) {
+            proxyCalls += 1;
+            if (proxyCalls === 1) {
+              return yield* new VideoError({ code: "failed", message: "interrupted" });
+            }
+          }
+          yield* fileSystem.writeFileString(target, "ok").pipe(Effect.orDie);
+          return "";
+        }),
+    });
+    const fakeTranscriber = Layer.succeed(VideoTranscriber.VideoTranscriber, {
+      transcribe: () => Effect.succeed({ language: null, words: [], pauses: [] }),
+    });
+    const mediaLayer = VideoMedia.layer.pipe(
+      Layer.provide(Layer.mergeAll(fakeFfmpeg, fakeTranscriber)),
+      Layer.provide(Layer.succeed(HostProcess.Platform, "linux")),
+    );
+
+    const media = yield* VideoMedia.VideoMedia.pipe(Effect.provide(mediaLayer));
+    const first = yield* Effect.flip(media.ingest(root, "media/b-roll/clip.mov"));
+    const second = yield* media.ingest(root, "media/b-roll/clip.mov");
+
+    expect(first.message).toBe("interrupted");
+    expect(second.probe).toEqual(probe);
+    expect(normalizeCalls).toBe(1);
+    expect(proxyCalls).toBe(2);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("VideoMedia prepares the preview in software when the Mac encoder refuses the clip", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-video-media-" });
+    yield* fileSystem.makeDirectory(`${root}/media/b-roll`, { recursive: true });
+    yield* fileSystem.writeFileString(`${root}/media/b-roll/clip.mov`, "clip-bytes");
+
+    const encoders: Array<string | undefined> = [];
+    const fakeFfmpeg = Layer.succeed(Ffmpeg.Ffmpeg, {
+      probe: () => Effect.succeed(probe),
+      normalizeLoudness: ({ target }) =>
+        fileSystem.writeFileString(target, "wav").pipe(Effect.orDie),
+      run: (args) =>
+        Effect.gen(function* () {
+          const target = args.at(-1) ?? "";
+          if (target.endsWith(".mp4")) {
+            const encoder = args[args.indexOf("-c:v") + 1];
+            encoders.push(encoder);
+            if (encoder === "h264_videotoolbox") {
+              return yield* new VideoError({ code: "failed", message: "encoder refused" });
+            }
+          }
+          yield* fileSystem.writeFileString(target, "ok").pipe(Effect.orDie);
+          return "";
+        }),
+    });
+    const fakeTranscriber = Layer.succeed(VideoTranscriber.VideoTranscriber, {
+      transcribe: () => Effect.succeed({ language: null, words: [], pauses: [] }),
+    });
+    const mediaLayer = VideoMedia.layer.pipe(
+      Layer.provide(Layer.mergeAll(fakeFfmpeg, fakeTranscriber)),
+      Layer.provide(Layer.succeed(HostProcess.Platform, "darwin")),
+    );
+
+    const media = yield* VideoMedia.VideoMedia.pipe(Effect.provide(mediaLayer));
+    const prepared = yield* media.ingest(root, "media/b-roll/clip.mov");
+
+    expect(encoders).toEqual(["h264_videotoolbox", "libx264"]);
+    expect(yield* fileSystem.readFileString(prepared.previewFile)).toBe("ok");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "VideoMedia refines a cached unrefined transcript from audio-master.wav without re-transcribing",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-video-refine-" });
+      yield* fileSystem.makeDirectory(`${root}/media/main`, { recursive: true });
+      yield* fileSystem.writeFileString(`${root}/media/main/take.mov`, "take-bytes");
+
+      let transcribeCalls = 0;
+      const fakeFfmpeg = Layer.succeed(Ffmpeg.Ffmpeg, {
+        probe: () => Effect.succeed({ ...probe, durationMs: 2_000 }),
+        normalizeLoudness: ({ target }) =>
+          fileSystem.writeFile(target, makeSilentThenToneWav()).pipe(Effect.orDie),
+        run: (args) =>
+          fileSystem.writeFileString(args.at(-1) ?? "", "ok").pipe(Effect.orDie, Effect.as("")),
+      });
+      const fakeTranscriber = Layer.succeed(VideoTranscriber.VideoTranscriber, {
+        transcribe: () =>
+          Effect.sync(() => {
+            transcribeCalls += 1;
+            return {
+              language: null,
+              words: [{ text: "Привет.", startMs: 100, endMs: 1_800 }],
+              pauses: [],
+            };
+          }),
+      });
+      const mediaLayer = VideoMedia.layer.pipe(
+        Layer.provide(Layer.mergeAll(fakeFfmpeg, fakeTranscriber)),
+        Layer.provide(Layer.succeed(HostProcess.Platform, "linux")),
+      );
+
+      const media = yield* VideoMedia.VideoMedia.pipe(Effect.provide(mediaLayer));
+      const first = yield* media.ingest(root, "media/main/take.mov");
+      expect(first.transcript?.refined).toBeUndefined();
+      expect(transcribeCalls).toBe(1);
+
+      const second = yield* media.ingest(root, "media/main/take.mov");
+      expect(transcribeCalls).toBe(1);
+      expect(second.transcript?.refined).toBe(true);
+      expect(second.transcript?.pauses).toEqual([{ startMs: 0, endMs: 600 }]);
+      expect(second.transcript?.words[0]?.startMs).toBe(600);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+function makeSilentThenToneWav() {
+  const sampleRate = 16_000;
+  const totalSamples = sampleRate * 2;
+  const dataSize = totalSamples * 2;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+  const writeAscii = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
+  };
+  writeAscii(0, "RIFF");
+  view.setUint32(4, 36 + dataSize, true);
+  writeAscii(8, "WAVE");
+  writeAscii(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeAscii(36, "data");
+  view.setUint32(40, dataSize, true);
+  const speechStart = Math.round(0.6 * sampleRate);
+  for (let i = speechStart; i < totalSamples; i++) {
+    const sample = Math.round(0.3 * Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 32_767);
+    view.setInt16(44 + i * 2, sample, true);
+  }
+  return new Uint8Array(buffer);
+}

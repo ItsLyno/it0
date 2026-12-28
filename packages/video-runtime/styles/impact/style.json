@@ -1,0 +1,11 @@
+{
+  "name": "Impact",
+  "category": "talking-head",
+  "format": "vertical",
+  "summary": "A block of electric blue type punches into frame, followed by one spoken word at a time.",
+  "posterMs": 1300,
+  "styleCoords": {
+    "pace": 0.81,
+    "effects": 0.8
+  }
+}

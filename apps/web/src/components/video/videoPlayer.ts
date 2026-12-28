@@ -39,6 +39,9 @@ export function useVideoPlayer(shown: ShownVersion | null) {
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rate, setRate] = useState(1);
+  const [volume, setVolumeState] = useState(1);
+  const [muted, setMutedState] = useState(false);
+  const lastAudibleVolume = useRef(1);
   const view = useOwnerWindow();
 
   const send = (message: ParentMessage) => iframe.current?.contentWindow?.postMessage(message, "*");
@@ -69,6 +72,19 @@ export function useVideoPlayer(shown: ShownVersion | null) {
       iframe.current?.contentWindow?.postMessage({ type: "show", ...sent }, "*");
     }
   }, [sent]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs volume and mute state with the sandboxed player frame
+  useEffect(() => {
+    if (sent !== null) {
+      iframe.current?.contentWindow?.postMessage({ type: "sound", volume, muted }, "*");
+    }
+  }, [sent, volume, muted]);
+  const hasShown = shown !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pauses the sandboxed player frame when no version is shown
+  useEffect(() => {
+    if (!hasShown) {
+      iframe.current?.contentWindow?.postMessage({ type: "pause" }, "*");
+    }
+  }, [hasShown]);
 
   const lastFrame = shown
     ? Math.max(0, Math.ceil((shown.timeline.durationMs * shown.timeline.fps) / 1_000) - 1)
@@ -80,6 +96,8 @@ export function useVideoPlayer(shown: ShownVersion | null) {
     playing,
     error,
     rate,
+    volume,
+    muted,
     toggle: () => {
       if (!playing && frames.get() >= lastFrame) send({ type: "seek", frame: 0 });
       send({ type: playing ? "pause" : "play" });
@@ -93,6 +111,21 @@ export function useVideoPlayer(shown: ShownVersion | null) {
     setRate: (next: number) => {
       setRate(next);
       send({ type: "rate", rate: next });
+    },
+    setVolume: (next: number) => {
+      const clamped = Math.min(1, Math.max(0, next));
+      if (clamped > 0) lastAudibleVolume.current = clamped;
+      setVolumeState(clamped);
+      setMutedState(clamped === 0);
+    },
+    toggleMute: () => {
+      if (muted || volume === 0) {
+        const restored = lastAudibleVolume.current > 0 ? lastAudibleVolume.current : 1;
+        setVolumeState(restored);
+        setMutedState(false);
+      } else {
+        setMutedState(true);
+      }
     },
   };
 }

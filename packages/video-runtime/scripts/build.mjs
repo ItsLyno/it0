@@ -31,7 +31,7 @@ if (built !== stamp) {
       bundle: true,
       format: "iife",
       minify: true,
-      loader: { ".ttf": "dataurl" },
+      loader: { ".ttf": "dataurl", ".woff2": "dataurl" },
       define: { "process.env.NODE_ENV": '"production"' },
       outfile: NodePath.join(dist, "preview.js"),
       logLevel: "error",

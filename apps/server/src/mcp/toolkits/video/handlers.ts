@@ -3,14 +3,16 @@ import type { VideoError, VideoPause, VideoWord } from "@t3tools/contracts/video
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import * as VideoReferences from "../../../video/VideoReferences.ts";
 import * as VideoStudio from "../../../video/VideoStudio.ts";
+import * as VideoStyles from "../../../video/VideoStyles.ts";
 import { threadFolder } from "../../../video/threadFolder.ts";
+import { SENTENCE_END } from "../../../video/timeline.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { loadCaller } from "../../threadAccess.ts";
 import { VideoToolkit } from "./tools.ts";
 
 const ANSWER_WITHIN = "50 seconds";
-const SENTENCE_END = /[.!?…]$/u;
 
 const toFailure = (error: VideoError) =>
   new OrchestratorMcpFailure({
@@ -35,6 +37,14 @@ const inProject = Effect.fn("VideoToolkit.inProject")(function* <A, R>(
   const studio = yield* VideoStudio.VideoStudio;
   const place = { root, videoId: caller.id, title: caller.title };
   return yield* use(studio, place).pipe(Effect.mapError(toFailure));
+});
+
+const DEFAULT_POSTER_MS = 1_300;
+
+const withStyles = Effect.fn("VideoToolkit.withStyles")(function* <A>(
+  use: (styles: VideoStyles.VideoStyles["Service"]) => Effect.Effect<A, VideoError>,
+) {
+  return yield* use(yield* VideoStyles.VideoStyles).pipe(Effect.mapError(toFailure));
 });
 
 export const layer = McpToolAccess.toLayer(VideoToolkit, {
@@ -67,7 +77,7 @@ export const layer = McpToolAccess.toLayer(VideoToolkit, {
     inProject((studio, { root }) =>
       studio.media(root, mediaKey).pipe(
         Effect.map(({ transcript }) => ({
-          transcript: phraseLines(transcript?.words ?? [], transcript?.pauses ?? []),
+          transcript: formatTranscript(transcript?.words ?? [], transcript?.pauses ?? []),
           pauses: transcript?.pauses ?? [],
         })),
       ),
@@ -88,6 +98,39 @@ export const layer = McpToolAccess.toLayer(VideoToolkit, {
       studio.readVersion(place, version).pipe(Effect.map(({ sources: _, ...stored }) => stored)),
     ),
   ),
+  video_list_styles: McpToolAccess.readsAsCaller(() =>
+    withStyles((styles) =>
+      styles.list.pipe(
+        Effect.map((all) => ({
+          styles: all.map(({ posterFile: _, clipFile: __, ...style }) => style),
+        })),
+      ),
+    ),
+  ),
+  video_read_style: McpToolAccess.readsAsCaller(({ style }) =>
+    withStyles((styles) => styles.read(style)),
+  ),
+  video_study_reference: McpToolAccess.actsAsCaller(({ source }) =>
+    inProject((_, { root }) =>
+      Effect.gen(function* () {
+        const references = yield* VideoReferences.VideoReferences;
+        const mediaKey =
+          "url" in source ? yield* references.download(root, source.url) : source.mediaKey;
+        return yield* references.study(root, mediaKey);
+      }).pipe(
+        Effect.timeoutOption(ANSWER_WITHIN),
+        Effect.map(
+          Option.match({
+            onNone: () => ({ status: "running" as const }),
+            onSome: (reference) => ({ status: "ready" as const, ...reference }),
+          }),
+        ),
+      ),
+    ),
+  ),
+  video_save_style: McpToolAccess.actsAsCaller(({ posterMs = DEFAULT_POSTER_MS, ...style }) =>
+    withStyles((styles) => styles.save({ ...style, posterMs })),
+  ),
   video_write_version: McpToolAccess.actsAsCaller(({ timeline: spec, dryRun, ...draft }) =>
     inProject((studio, place) =>
       Effect.gen(function* () {
@@ -104,6 +147,7 @@ export const layer = McpToolAccess.toLayer(VideoToolkit, {
                 `${role ?? "segment"} ${id} ${startMs}-${endMs} | ${text}`,
             )
             .join("\n"),
+          warnings: [...written.warnings],
         };
       }),
     ),
@@ -128,23 +172,55 @@ export const layer = McpToolAccess.toLayer(VideoToolkit, {
   ),
 });
 
-function phraseLines(words: ReadonlyArray<VideoWord>, pauses: ReadonlyArray<VideoPause>): string {
+const PAUSE_BOUNDARY_TOLERANCE_MS = 80;
+const MID_SENTENCE_BREAK_PAUSE_MS = 1_000;
+
+function pauseBetween(
+  pauses: ReadonlyArray<VideoPause>,
+  fromMs: number,
+  toMs: number,
+): VideoPause | undefined {
+  return pauses.find(
+    (pause) =>
+      pause.startMs >= fromMs - PAUSE_BOUNDARY_TOLERANCE_MS &&
+      pause.endMs <= toMs + PAUSE_BOUNDARY_TOLERANCE_MS,
+  );
+}
+
+export function formatTranscript(
+  words: ReadonlyArray<VideoWord>,
+  pauses: ReadonlyArray<VideoPause>,
+): string {
   const phrases: Array<Array<VideoWord & { readonly index: number }>> = [];
   for (const [index, word] of words.entries()) {
     const phrase = phrases.at(-1);
     const previous = phrase?.at(-1);
+    const gapPause = previous ? pauseBetween(pauses, previous.endMs, word.startMs) : undefined;
+    const isLongDeadAir =
+      gapPause !== undefined && gapPause.endMs - gapPause.startMs >= MID_SENTENCE_BREAK_PAUSE_MS;
     const continues =
       phrase !== undefined &&
       previous !== undefined &&
       !SENTENCE_END.test(previous.text) &&
-      !pauses.some((pause) => pause.startMs >= previous.endMs && pause.endMs <= word.startMs);
+      !isLongDeadAir;
     if (continues) phrase.push({ ...word, index });
     else phrases.push([{ ...word, index }]);
   }
-  return phrases
-    .map((phrase) => {
-      const spoken = phrase.map(({ text, index }) => `${index}:${text}`).join(" ");
-      return `${phrase[0]?.startMs}-${phrase.at(-1)?.endMs} | ${spoken}`;
-    })
-    .join("\n");
+  const lines: Array<string> = [];
+  for (const [index, phrase] of phrases.entries()) {
+    const previousLast = phrases[index - 1]?.at(-1);
+    const currentFirst = phrase[0];
+    if (previousLast && currentFirst) {
+      const pause = pauseBetween(pauses, previousLast.endMs, currentFirst.startMs);
+      if (pause) {
+        const isCleanBoundary =
+          SENTENCE_END.test(previousLast.text) ||
+          pause.endMs - pause.startMs >= MID_SENTENCE_BREAK_PAUSE_MS;
+        if (isCleanBoundary) lines.push(`[pause ${pause.endMs - pause.startMs}ms]`);
+      }
+    }
+    const spoken = phrase.map(({ text, index: wordIndex }) => `${wordIndex}:${text}`).join(" ");
+    lines.push(`${phrase[0]?.startMs}-${phrase.at(-1)?.endMs} | ${spoken}`);
+  }
+  return lines.join("\n");
 }

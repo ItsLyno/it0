@@ -40,15 +40,14 @@ import { compileTimeline, outputWordAt, type Shot } from "./timeline.ts";
 import { unusedFile } from "./unusedFile.ts";
 import * as VideoMedia from "./VideoMedia.ts";
 import * as VideoRenderer from "./VideoRenderer.ts";
-
-export const VIDEO_DESIGNS = ["bold_creator", "editorial", "minimal_tech"] as const;
-export type VideoDesignPreset = (typeof VIDEO_DESIGNS)[number];
+import * as VideoStyles from "./VideoStyles.ts";
 
 const PROGRESS_STEP = 0.02;
 const FRAME_MAX_SIDE = 960;
 const QC_MAX_FRAMES = 24;
 const QC_STEP_SETTLED_MS = 600;
 const CUTOUT_ANSWER_WITHIN = "45 seconds";
+const SAVED_VERSION = /[\\/]versions[\\/]v\d+$/u;
 const IGNORED = {
   ".studio": "cache/\nframes/\ntrash/\n",
   media: "*\n!.gitignore\n",
@@ -75,7 +74,7 @@ export type VideoVersionDraft = {
   readonly spec?: VideoTimelineSpec | undefined;
   readonly look?: string | undefined;
   readonly design?: string | undefined;
-  readonly designPreset?: VideoDesignPreset | undefined;
+  readonly style?: string | undefined;
   readonly baseVersion?: number | undefined;
   readonly styleCoords?: StyleCoords | undefined;
   readonly markIds?: ReadonlyArray<string> | undefined;
@@ -85,6 +84,7 @@ export type VideoVersionDraft = {
 export type CheckedDraft = {
   readonly timeline: CompositionTimeline;
   readonly shots: ReadonlyArray<Shot>;
+  readonly warnings: ReadonlyArray<string>;
 };
 
 export type StoredVersion = VideoVersion & {
@@ -105,11 +105,11 @@ export class VideoStudio extends Context.Service<
       root: string,
       attachment: { readonly file: string; readonly name: string; readonly mimeType: string },
     ) => Effect.Effect<void, VideoError>;
-    /** To another folder, or out of the project when it is null. */
     readonly moveMedia: (
       root: string,
       mediaKey: string,
       folder: VideoMediaFolder | null,
+      name?: string,
     ) => Effect.Effect<void, VideoError>;
     /** Keeps preparing the file when the caller stops waiting. */
     readonly ingest: (
@@ -181,6 +181,7 @@ const make = Effect.gen(function* () {
   const videoMedia = yield* VideoMedia.VideoMedia;
   const renderer = yield* VideoRenderer.VideoRenderer;
   const personCutout = yield* PersonCutout.PersonCutout;
+  const videoStyles = yield* VideoStyles.VideoStyles;
   const oneWrite = yield* Semaphore.make(1);
   const changes = yield* PubSub.unbounded<string>();
   const ingests = yield* FiberMap.make<string, VideoMedia.IngestedMedia, VideoError>();
@@ -298,12 +299,15 @@ const make = Effect.gen(function* () {
       jobKey(root, mediaKey),
       ensureLayout(root).pipe(
         Effect.andThen(videoMedia.ingest(root, mediaKey, changed(root))),
-        Effect.tapError((error) =>
-          Effect.sync(() =>
-            ingestProblems.set(jobKey(root, mediaKey), { sizeBytes, text: error.message }),
-          ),
-        ),
-        Effect.onExit(() => changed(root)),
+        Effect.onExit((exit) => {
+          if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
+            ingestProblems.set(jobKey(root, mediaKey), {
+              sizeBytes,
+              text: failureMessage(exit.cause, "The file could not be prepared."),
+            });
+          }
+          return changed(root);
+        }),
       ),
     );
 
@@ -343,6 +347,20 @@ const make = Effect.gen(function* () {
       Stream.catch(() => Stream.empty),
     );
 
+  /** Versions can be saved past this server, so the folder decides what is shown. */
+  const watchVersions = (root: string) =>
+    fileSystem
+      .watch(studio(root), {
+        recursive: true,
+        onReady: () => PubSub.publishUnsafe(changes, root),
+      })
+      .pipe(
+        Stream.filter(({ path: changedPath }) => SAVED_VERSION.test(changedPath)),
+        Stream.debounce("200 millis"),
+        Stream.map(() => root),
+        Stream.catch(() => Stream.empty),
+      );
+
   const updatesOf = (root: string) =>
     PubSub.subscribe(changes).pipe(
       Effect.map((subscription) =>
@@ -352,20 +370,29 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  const onceMade = (root: string, folder: string, watch: typeof watchMedia) =>
+    updatesOf(root).pipe(
+      Effect.map((layoutUpdates) =>
+        Stream.concat(Stream.succeed(root), layoutUpdates).pipe(
+          Stream.filterEffect(() => exists(path.join(root, folder))),
+          Stream.take(1),
+          Stream.flatMap(() => watch(root)),
+        ),
+      ),
+    );
+
   const subscribe: VideoStudio["Service"]["subscribe"] = (place) =>
     Stream.unwrap(
       Effect.gen(function* () {
         const { root } = place;
         const updates = yield* updatesOf(root);
-        const layoutUpdates = yield* updatesOf(root);
-        const mediaChanges = Stream.concat(Stream.succeed(root), layoutUpdates).pipe(
-          Stream.filterEffect(() => exists(path.join(root, "media"))),
-          Stream.take(1),
-          Stream.flatMap(() => watchMedia(root)),
+        const folderChanges = Stream.merge(
+          yield* onceMade(root, "media", watchMedia),
+          yield* onceMade(root, ".studio", watchVersions),
         );
         return Stream.concat(
           Stream.fromEffect(project(place)),
-          Stream.merge(updates, mediaChanges).pipe(Stream.mapEffect(() => project(place))),
+          Stream.merge(updates, folderChanges).pipe(Stream.mapEffect(() => project(place))),
         );
       }),
     );
@@ -389,6 +416,9 @@ const make = Effect.gen(function* () {
     Effect.catchTags({ PlatformError: unwritable }),
   );
 
+  const mediaKeys = ({ segments, cutaways = [], music }: VideoTimelineSpec) =>
+    [...segments, ...cutaways, ...(music ? [music] : [])].map(({ mediaKey }) => mediaKey);
+
   const usedMedia = Effect.fnUntraced(function* (root: string) {
     const directories = yield* fileSystem
       .readDirectory(videosDirectory(root))
@@ -400,28 +430,38 @@ const make = Effect.gen(function* () {
         const specs = yield* Effect.forEach(yield* versionNumbers(place), (version) =>
           readSpec(place, version),
         );
-        return specs.flatMap(({ segments, cutaways = [] }) =>
-          [...segments, ...cutaways].map(({ mediaKey }) => mediaKey),
-        );
+        return specs.flatMap(mediaKeys);
       }),
     );
     return new Set(used.flat());
   });
 
   const moveMedia: VideoStudio["Service"]["moveMedia"] = Effect.fn("VideoStudio.moveMedia")(
-    function* (root, mediaKey, folder) {
-      const name = path.basename(mediaKey);
+    function* (root, mediaKey, folder, nextName) {
+      const currentName = path.basename(mediaKey);
+      const currentFolder = mediaKey.split("/")[1];
+      const currentExt = path.extname(currentName);
+      const trimmedNext = nextName?.trim();
+      const targetName =
+        trimmedNext === undefined
+          ? currentName
+          : path.extname(trimmedNext) === "" && currentExt !== ""
+            ? `${trimmedNext}${currentExt}`
+            : trimmedNext;
+      if (folder === currentFolder && targetName === currentName) return;
       if ((yield* usedMedia(root)).has(mediaKey)) {
-        return yield* invalid(`A saved version uses ${name}, so it stays where it is.`);
+        return yield* invalid(`A saved version uses ${currentName}, so it stays where it is.`);
       }
       const directory = folder === null ? studio(root, "trash") : path.join(root, "media", folder);
       yield* ensureLayout(root);
       yield* fileSystem.makeDirectory(directory, { recursive: true });
       yield* FiberMap.remove(ingests, jobKey(root, mediaKey));
-      yield* fileSystem.rename(
-        path.join(root, mediaKey),
-        yield* unusedFile(directory, name).pipe(provideFiles),
-      );
+      const sameFolderCaseRename =
+        folder === currentFolder && targetName.toLowerCase() === currentName.toLowerCase();
+      const destination = sameFolderCaseRename
+        ? path.join(directory, targetName)
+        : yield* unusedFile(directory, targetName).pipe(provideFiles);
+      yield* fileSystem.rename(path.join(root, mediaKey), destination);
       yield* changed(root);
     },
     Effect.catchTags({ PlatformError: unwritable }),
@@ -477,9 +517,7 @@ const make = Effect.gen(function* () {
   );
 
   const sourcesOf = Effect.fnUntraced(function* (root: string, spec: VideoTimelineSpec) {
-    const keys = new Set(
-      [...spec.segments, ...(spec.cutaways ?? [])].map(({ mediaKey }) => mediaKey),
-    );
+    const keys = new Set(mediaKeys(spec));
     const found = yield* Effect.forEach(keys, (key) => videoMedia.find(root, key));
     return new Map(
       found.flatMap((entry) =>
@@ -534,34 +572,59 @@ const make = Effect.gen(function* () {
     if (stage === "final" && !base) {
       return yield* invalid("Start with a rough cut; the final is built on one.");
     }
-    if (stage === "rough" && (draft.look ?? draft.design ?? draft.designPreset) !== undefined) {
+    if (stage === "rough" && (draft.look ?? draft.design ?? draft.style) !== undefined) {
       return yield* invalid("A rough cut keeps the plain look; restyle it in the final.");
     }
     const spec = draft.spec ?? base?.spec;
     if (!spec) return yield* invalid("The first version needs a timeline.");
-    const look = draft.look ?? base?.look ?? (yield* runtimeSource("looks", "default.tsx"));
+    const chosen = draft.style === undefined ? undefined : yield* videoStyles.read(draft.style);
+    const look =
+      draft.look ?? chosen?.look ?? base?.look ?? (yield* runtimeSource("looks", "default.tsx"));
     const design =
       draft.design ??
-      (draft.designPreset === undefined ? base?.design : undefined) ??
-      (yield* runtimeSource("designs", `${draft.designPreset ?? "bold_creator"}.tsx`));
+      chosen?.design ??
+      base?.design ??
+      (yield* runtimeSource("designs", "bold_creator.tsx"));
     const checkedDesign = checkDesign(design);
     if (!checkedDesign.ok) return yield* invalid(`design: ${checkedDesign.error}`);
     const compiledLook = compileLook(look);
     if (!compiledLook.ok) return yield* invalid(`look: ${compiledLook.error}`);
-    const compiled = compileTimeline(spec, yield* sourcesOf(place.root, spec));
+    const styleCoords =
+      draft.styleCoords ??
+      (chosen && chosen.id !== base?.meta.style ? chosen.styleCoords : undefined) ??
+      base?.meta.styleCoords ??
+      null;
+    const style = draft.style ?? base?.meta.style ?? null;
+    const compiled = compileTimeline(spec, yield* sourcesOf(place.root, spec), {
+      style,
+      pace: styleCoords?.pace,
+    });
     if (!compiled.ok) return yield* invalid(`timeline:\n${compiled.issues.join("\n")}`);
-    const { timeline, shots } = compiled;
+    const { timeline, shots, warnings } = compiled;
     const told = draft.story ?? base?.meta.story ?? null;
     if (stage === "rough" && !told) return yield* invalid("A rough cut needs its story.");
     const broken = told ? storyIssues(stage, { spec, shots }) : [];
     if (broken.length > 0) return yield* invalid(`story:\n${broken.join("\n")}`);
     const story = told && { ...told, hookLine: hookLine(shots) };
-    const styleCoords = draft.styleCoords ?? base?.meta.styleCoords ?? null;
-    return { parentVersion, stage, story, spec, look, design, styleCoords, timeline, shots };
+    return {
+      parentVersion,
+      stage,
+      story,
+      spec,
+      look,
+      design,
+      styleCoords,
+      style,
+      timeline,
+      shots,
+      warnings,
+    };
   });
 
   const checkVersion: VideoStudio["Service"]["checkVersion"] = (place, draft) =>
-    compileDraft(place, draft).pipe(Effect.map(({ timeline, shots }) => ({ timeline, shots })));
+    compileDraft(place, draft).pipe(
+      Effect.map(({ timeline, shots, warnings }) => ({ timeline, shots, warnings })),
+    );
 
   const people: VideoStudio["Service"]["people"] = Effect.fn("VideoStudio.people")(function* (
     root,
@@ -597,7 +660,10 @@ const make = Effect.gen(function* () {
   )(
     function* (place, draft) {
       const { root } = place;
-      const { spec, look, design, timeline, shots, ...kept } = yield* compileDraft(place, draft);
+      const { spec, look, design, timeline, shots, warnings, ...kept } = yield* compileDraft(
+        place,
+        draft,
+      );
       const marks = yield* Effect.forEach(draft.markIds ?? [], (id) => readMark(place, id));
       const cutOut = yield* people(root, { timeline, sources: yield* sourcesOf(root, spec) }).pipe(
         Effect.timeoutOption(CUTOUT_ANSWER_WITHIN),
@@ -616,6 +682,7 @@ const make = Effect.gen(function* () {
         lookSha: yield* storeCode(root, look),
         designSha: yield* storeCode(root, design),
         styleCoords: kept.styleCoords,
+        style: kept.style,
         createdAt: DateTime.formatIso(yield* DateTime.now),
         summary: draft.summary,
       };
@@ -639,7 +706,7 @@ const make = Effect.gen(function* () {
         ),
       );
       yield* changed(root);
-      return { meta, timeline, shots };
+      return { meta, timeline, shots, warnings };
     },
     Effect.catchTags({ PlatformError: unwritable }),
     oneWrite.withPermits(1),
@@ -734,7 +801,11 @@ const make = Effect.gen(function* () {
           report(
             Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)
               ? undefined
-              : { version, status: "failed", reason: failureMessage(exit.cause) },
+              : {
+                  version,
+                  status: "failed",
+                  reason: failureMessage(exit.cause, "The export stopped unexpectedly."),
+                },
           ),
         ),
       ),
@@ -784,25 +855,44 @@ const footageFolder = (mimeType: string): VideoMediaFolder | null => {
   return mimeType.startsWith("audio/") ? "extras" : null;
 };
 
-/** The cover, the ends, every title and cutaway while it is on screen, and every step of a scene. */
 export function qcTimes({
   durationMs,
   slots,
   cutaways,
-}: Pick<CompositionTimeline, "durationMs" | "slots" | "cutaways">): ReadonlyArray<number> {
+  words = [],
+}: Pick<CompositionTimeline, "durationMs" | "slots" | "cutaways"> &
+  Partial<Pick<CompositionTimeline, "words">>): ReadonlyArray<number> {
   const shown = [...slots, ...cutaways].map(({ startMs, endMs }) => (startMs + endMs) / 2);
-  const steps = slots.flatMap(({ content, endMs }) =>
-    content.kind === "scene"
-      ? content.steps.map(({ startMs }, index) =>
-          Math.min(
-            startMs + QC_STEP_SETTLED_MS,
-            (content.steps[index + 1]?.startMs ?? endMs) - 1_000 / VIDEO_FPS,
-          ),
-        )
-      : [],
-  );
-  const times = [0, durationMs * 0.5, durationMs * 0.95, ...shown, ...steps].map(Math.round);
-  return [...new Set(times)].slice(0, QC_MAX_FRAMES).toSorted((a, b) => a - b);
+  const steps = slots.flatMap(({ content, endMs }) => {
+    const changes =
+      content.kind === "scene" ? content.steps : content.kind === "points" ? content.items : [];
+    return changes.map(({ startMs }, index) =>
+      Math.min(
+        startMs + QC_STEP_SETTLED_MS,
+        (changes[index + 1]?.startMs ?? endMs) - 1_000 / VIDEO_FPS,
+      ),
+    );
+  });
+  const anchors = new Set([0, Math.round(durationMs * 0.5), Math.round(durationMs * 0.95)]);
+  const captions = words.filter(({ startMs, endMs }) => {
+    const at = (startMs + endMs) / 2;
+    return !slots.some((slot) => slot.startMs <= at && at < slot.endMs);
+  });
+  for (const word of [captions[0], captions.at(-1)]) {
+    if (word) anchors.add(Math.round((word.startMs + word.endMs) / 2));
+  }
+  const overlays = [...new Set([...shown, ...steps].map(Math.round))]
+    .filter((time) => !anchors.has(time))
+    .toSorted((a, b) => a - b);
+  const room = QC_MAX_FRAMES - anchors.size;
+  const samples =
+    overlays.length <= room
+      ? overlays
+      : Array.from(
+          { length: room },
+          (_, index) => overlays[Math.round((index * (overlays.length - 1)) / (room - 1))]!,
+        );
+  return [...anchors, ...samples].toSorted((a, b) => a - b);
 }
 
 const fileTitle = (title: string) =>
@@ -825,9 +915,9 @@ function unwritable(cause: PlatformError.PlatformError) {
   );
 }
 
-function failureMessage(cause: Cause.Cause<VideoError>): string {
+function failureMessage(cause: Cause.Cause<VideoError>, fallback: string): string {
   return Option.match(Cause.findErrorOption(cause), {
-    onNone: () => "The export stopped unexpectedly.",
+    onNone: () => fallback,
     onSome: (error) => error.message,
   });
 }

@@ -2,9 +2,10 @@ import type { ComponentType } from "react";
 import { AbsoluteFill, useVideoConfig } from "remotion";
 import { easeOutCubic, guard, progress } from "./captionPages.ts";
 import { useTimeline, useTimeMs, useUnit } from "./context.ts";
-import { sceneStep } from "./scene.ts";
+import { sceneStep, STEP_ENTER_MS } from "./scene.ts";
 import type {
   BrollFrameProps,
+  PointsProps,
   SceneProps,
   SlotTiming,
   StatCardProps,
@@ -131,11 +132,13 @@ export function StatCard({
 export function Slots({
   title: Title,
   statCard: Stat,
+  points: Points,
   scenes = {},
   layer = "front",
 }: {
   title?: ComponentType<TitleProps>;
   statCard?: ComponentType<StatCardProps>;
+  points?: ComponentType<PointsProps>;
   scenes?: Record<string, ComponentType<SceneProps>>;
   layer?: "front" | "behind";
 }) {
@@ -157,6 +160,16 @@ export function Slots({
             return (
               Stat && <Stat key={id} value={content.value} label={content.label} {...timing} />
             );
+          case "points": {
+            if (!Points) throw new Error("the look draws no lists: pass points to <Slots />");
+            const items = content.items.map((item) => ({
+              text: item.text,
+              sinceMs: timeMs - item.startMs,
+              shown: easeOutCubic(progress(timeMs, item.startMs, item.startMs + STEP_ENTER_MS)),
+            }));
+            const heading = content.heading === undefined ? {} : { heading: content.heading };
+            return <Points key={id} {...heading} items={items} {...timing} />;
+          }
           case "scene": {
             const Scene = scenes[content.name];
             if (!Scene) {

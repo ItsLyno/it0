@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "paths": { "@studio/kit": ["../src/kit/index.ts"] } },
+  "include": ["."]
+}
