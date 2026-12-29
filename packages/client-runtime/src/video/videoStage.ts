@@ -61,13 +61,55 @@ export function formatVideoTime(timeMs: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
-/** The rough cuts the user can still choose from; a reworked one replaces the one it opens like. */
 export function roughChoices(
   versions: ReadonlyArray<VideoVersionMeta>,
 ): ReadonlyArray<VideoVersionMeta> {
   const sinceFinal = versions.slice(versions.findLastIndex(({ stage }) => stage === "final") + 1);
   const newest = new Map(sinceFinal.map((meta) => [meta.story?.hookLine, meta.version]));
   return sinceFinal.filter(({ story, version }) => newest.get(story?.hookLine) === version);
+}
+
+export function creatingVideoVersion(
+  versions: ReadonlyArray<Pick<VideoVersionMeta, "version" | "stage" | "runId">>,
+  isCreating: boolean,
+  activeRunId: string | null,
+): number | null {
+  if (!isCreating) return null;
+  const latest = versions.at(-1);
+  if (
+    latest !== undefined &&
+    latest.stage === "final" &&
+    activeRunId !== null &&
+    latest.runId === activeRunId
+  ) {
+    return latest.version;
+  }
+  return (latest?.version ?? 0) + 1;
+}
+
+export type VideoVersionTab = {
+  readonly version: number;
+  readonly title: string;
+  readonly creating: boolean;
+};
+
+export function videoVersionTabs(
+  versions: ReadonlyArray<Pick<VideoVersionMeta, "version" | "summary">>,
+  creatingVersion: number | null,
+  creatingTitle: string,
+): ReadonlyArray<VideoVersionTab> {
+  const hasCreating =
+    creatingVersion !== null && versions.some(({ version }) => version === creatingVersion);
+  return [
+    ...versions.map(({ version, summary }) =>
+      version === creatingVersion
+        ? { version, title: creatingTitle, creating: true }
+        : { version, title: summary, creating: false },
+    ),
+    ...(creatingVersion === null || hasCreating
+      ? []
+      : [{ version: creatingVersion, title: creatingTitle, creating: true }]),
+  ];
 }
 
 export function videoFinishRequest(version: number, style: string | null = null): string {

@@ -1,5 +1,8 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
-import type * as Atom from "effect/reactivity/Atom";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
@@ -8,22 +11,40 @@ import {
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 
-// Under the hour a signed media URL lives.
 const SIGNED_MEDIA_STALE_MS = 45 * 60_000;
 
 export function createVideoEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
+  const project = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:video:project",
+    tag: WS_METHODS.videoSubscribe,
+  });
+  const versionRevision = Atom.family((key: string) => {
+    const [environmentId, cwd, videoId, version] = JSON.parse(key) as [
+      EnvironmentId,
+      string,
+      string,
+      number,
+    ];
+    const projectAtom = project({ environmentId, input: { cwd, videoId } });
+    return Atom.make((get) => {
+      const current = AsyncResult.value(get(projectAtom));
+      if (Option.isNone(current)) return undefined;
+      const meta = current.value.versions.find((entry) => entry.version === version);
+      return meta === undefined ? undefined : `${meta.createdAt}:${meta.lookSha}:${meta.designSha}`;
+    });
+  });
+
   return {
-    project: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:video:project",
-      tag: WS_METHODS.videoSubscribe,
-    }),
+    project,
     version: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:video:version",
       tag: WS_METHODS.videoReadVersion,
       staleTimeMs: SIGNED_MEDIA_STALE_MS,
       refreshIntervalMs: SIGNED_MEDIA_STALE_MS,
+      refreshTrigger: ({ environmentId, input }) =>
+        versionRevision(JSON.stringify([environmentId, input.cwd, input.videoId, input.version])),
     }),
     media: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:video:media",

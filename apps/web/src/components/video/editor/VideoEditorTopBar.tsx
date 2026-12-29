@@ -4,6 +4,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { videoVersionTabs } from "@t3tools/client-runtime/video-stage";
 import type { VideoProject } from "@t3tools/contracts/video";
 import {
   ChevronDownIcon,
@@ -44,12 +45,7 @@ export function VideoEditorTopBar(props: {
 }) {
   const gt = useGT();
   const versions = props.project?.versions ?? [];
-  const tabs = [
-    ...versions.map(({ version, summary }) => ({ version, title: summary, creating: false })),
-    ...(props.creatingVersion === null
-      ? []
-      : [{ version: props.creatingVersion, title: gt`Creating next version`, creating: true }]),
-  ];
+  const tabs = videoVersionTabs(versions, props.creatingVersion, gt`Creating next version`);
   const recent = tabs.slice(-MAX_INLINE_VERSIONS);
   const older = tabs.slice(0, -MAX_INLINE_VERSIONS);
   const shown = versions.find(({ version }) => version === props.version);

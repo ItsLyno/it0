@@ -81,6 +81,7 @@ export type VideoVersionDraft = {
   readonly baseVersion?: number | undefined;
   readonly styleCoords?: StyleCoords | undefined;
   readonly markIds?: ReadonlyArray<string> | undefined;
+  readonly runId?: string | undefined;
   readonly summary: string;
 };
 
@@ -137,7 +138,6 @@ export class VideoStudio extends Context.Service<
       place: VideoPlace,
       draft: VideoVersionDraft,
     ) => Effect.Effect<CheckedDraft, VideoError>;
-    /** Saves the draft as the next version; existing versions never change. */
     readonly writeVersion: (
       place: VideoPlace,
       draft: VideoVersionDraft,
@@ -264,6 +264,10 @@ const make = Effect.gen(function* () {
 
   const readMeta = (place: VideoPlace, version: number) =>
     readStored(path.join(versionDirectory(place, version), "meta.json"), metaFile.decode);
+  const readMetas = Effect.fnUntraced(function* (place: VideoPlace) {
+    const numbers = yield* versionNumbers(place);
+    return yield* Effect.forEach(numbers, (version) => readMeta(place, version));
+  });
   const readSpec = (place: VideoPlace, version: number) =>
     readStored(path.join(versionDirectory(place, version), "spec.json"), specFile.decode);
   const readCode = (root: string, sha: string) =>
@@ -570,7 +574,15 @@ const make = Effect.gen(function* () {
     place: VideoPlace,
     draft: VideoVersionDraft,
   ) {
-    const parentVersion = draft.baseVersion ?? (yield* versionNumbers(place)).at(-1) ?? null;
+    const metas = yield* readMetas(place);
+    const sameRunFinal = findSameRunFinal(metas, draft.runId);
+    const requestedBase = draft.baseVersion;
+    const parentVersion =
+      requestedBase !== undefined
+        ? metas.some((meta) => meta.version === requestedBase)
+          ? requestedBase
+          : (sameRunFinal?.version ?? requestedBase)
+        : (metas.at(-1)?.version ?? null);
     const base = parentVersion === null ? undefined : yield* readVersion(place, parentVersion);
     const stage = draft.stage ?? base?.meta.stage ?? "rough";
     if (stage === "final" && !base) {
@@ -678,37 +690,103 @@ const make = Effect.gen(function* () {
         );
       }
       yield* ensureLayout(root);
+      const metas = yield* readMetas(place);
+      const prunedRoughs =
+        kept.stage === "final"
+          ? metas.filter((meta) => meta.stage === "rough").map((meta) => meta.version)
+          : [];
+      const prunedSet = new Set(prunedRoughs);
+      const surviving = metas.filter((meta) => !prunedSet.has(meta.version));
+      const replaceTarget =
+        kept.stage === "final" ? findSameRunFinal(surviving, draft.runId) : undefined;
+      const targetVersion = replaceTarget?.version ?? (surviving.at(-1)?.version ?? 0) + 1;
+      const existingTarget =
+        replaceTarget === undefined ? undefined : yield* readVersion(place, replaceTarget.version);
+      const resolvedMarks =
+        existingTarget === undefined ? marks : mergeMarks(existingTarget.marks, marks);
+      const resolvedParent =
+        replaceTarget !== undefined
+          ? replaceTarget.parentVersion
+          : kept.parentVersion !== null && prunedSet.has(kept.parentVersion)
+            ? null
+            : kept.parentVersion;
       const meta: VideoVersionMeta = {
-        version: ((yield* versionNumbers(place)).at(-1) ?? 0) + 1,
-        parentVersion: kept.parentVersion,
+        version: targetVersion,
+        parentVersion: resolvedParent,
         stage: kept.stage,
         story: kept.story,
         lookSha: yield* storeCode(root, look),
         designSha: yield* storeCode(root, design),
         styleCoords: kept.styleCoords,
         style: kept.style,
+        runId: draft.runId ?? null,
         createdAt: DateTime.formatIso(yield* DateTime.now),
         summary: draft.summary,
       };
-      yield* fileSystem.makeDirectory(videoDirectory(place, "versions"), { recursive: true });
+      const versionsDir = videoDirectory(place, "versions");
+      yield* fileSystem.makeDirectory(versionsDir, { recursive: true });
       const partial = yield* fileSystem.makeTempDirectory({
-        directory: videoDirectory(place, "versions"),
+        directory: versionsDir,
         prefix: "part-",
       });
       const files = {
         "meta.json": yield* metaFile.encode(meta).pipe(Effect.orDie),
         "spec.json": yield* specFile.encode(spec).pipe(Effect.orDie),
         "timeline.json": yield* timelineFile.encode(timeline).pipe(Effect.orDie),
-        "marks.json": yield* marksFile.encode(marks).pipe(Effect.orDie),
+        "marks.json": yield* marksFile.encode(resolvedMarks).pipe(Effect.orDie),
       };
+      const toRemove = [
+        ...new Set([
+          ...prunedRoughs,
+          ...(replaceTarget === undefined ? [] : [replaceTarget.version]),
+        ]),
+      ];
+      yield* Effect.forEach(toRemove, (oldVersion) =>
+        cancelExport(place, oldVersion).pipe(
+          Effect.andThen(Effect.sync(() => exportStates.delete(exportKey(place, oldVersion)))),
+        ),
+      );
+      const backupRoot =
+        toRemove.length === 0
+          ? undefined
+          : yield* fileSystem.makeTempDirectory({
+              directory: versionsDir,
+              prefix: "old-",
+            });
+      const backups: Array<{ readonly from: string; readonly backup: string }> = [];
       yield* Effect.forEach(Object.entries(files), ([name, text]) =>
         fileSystem.writeFileString(path.join(partial, name), text),
       ).pipe(
+        Effect.andThen(
+          Effect.forEach(toRemove, (oldVersion) =>
+            Effect.gen(function* () {
+              if (backupRoot === undefined) return;
+              const from = versionDirectory(place, oldVersion);
+              if (!(yield* exists(from))) return;
+              const backup = path.join(backupRoot, `v${oldVersion}`);
+              yield* fileSystem.rename(from, backup);
+              backups.push({ from, backup });
+            }),
+          ),
+        ),
         Effect.andThen(fileSystem.rename(partial, versionDirectory(place, meta.version))),
         Effect.onError(() =>
-          fileSystem.remove(partial, { recursive: true, force: true }).pipe(Effect.ignore),
+          Effect.gen(function* () {
+            yield* fileSystem.remove(partial, { recursive: true, force: true }).pipe(Effect.ignore);
+            for (const { from, backup } of backups.toReversed()) {
+              yield* fileSystem.rename(backup, from).pipe(Effect.ignore);
+            }
+            if (backupRoot !== undefined) {
+              yield* fileSystem
+                .remove(backupRoot, { recursive: true, force: true })
+                .pipe(Effect.ignore);
+            }
+          }),
         ),
       );
+      if (backupRoot !== undefined) {
+        yield* fileSystem.remove(backupRoot, { recursive: true, force: true }).pipe(Effect.ignore);
+      }
       yield* changed(root);
       return { meta, timeline, shots, warnings };
     },
@@ -863,6 +941,24 @@ export const layer = Layer.effect(VideoStudio, make);
 const footageFolder = (mimeType: string): VideoMediaFolder | null => {
   if (mimeType.startsWith("video/")) return "main";
   return mimeType.startsWith("audio/") ? "extras" : null;
+};
+
+const findSameRunFinal = (
+  metas: ReadonlyArray<VideoVersionMeta>,
+  runId: string | undefined,
+): VideoVersionMeta | undefined =>
+  runId === undefined
+    ? undefined
+    : metas.findLast((meta) => meta.stage === "final" && meta.runId === runId);
+
+const mergeMarks = (
+  existing: ReadonlyArray<VideoMark>,
+  incoming: ReadonlyArray<VideoMark>,
+): ReadonlyArray<VideoMark> => {
+  if (incoming.length === 0) return existing;
+  const byId = new Map(existing.map((entry) => [entry.id, entry] as const));
+  for (const entry of incoming) byId.set(entry.id, entry);
+  return [...byId.values()];
 };
 
 export function qcTimes({

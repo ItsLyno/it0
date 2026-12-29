@@ -268,7 +268,7 @@ const SaveStyleTool = Tool.make("video_save_style", {
 const WriteVersionTool = Tool.make("video_write_version", {
   ...shared,
   description:
-    "Save the video as a new version and show it to the user: first a `rough` cut (the story and the hook, in a plain look), then a `final` built on the rough cut the user chose. Fields left out come from the base version. Earlier versions never change. Mistakes in the story, timeline or code are returned and nothing is saved; while people are being cut out, send the same version again. Read the returned script as someone who has not seen the footage.",
+    "Save the video version and show it to the user: first `rough` cuts (the story and the hook, in a plain look), then a `final` built on the rough cut the user chose. Saving a `final` removes the earlier rough cuts, and follow-up `final` saves in the same turn update that final version in place instead of creating extra versions. Fields left out come from the base version. Mistakes in the story, timeline or code are returned and nothing is saved; while people are being cut out, send the same version again. Read the returned script as someone who has not seen the footage.",
   parameters: Schema.Struct({
     summary: VideoVersionMeta.fields.summary.annotate({
       description: "What changed, in one or two sentences for the user.",

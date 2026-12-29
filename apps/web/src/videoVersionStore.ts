@@ -8,11 +8,19 @@ const useStore = create<{ readonly picks: Readonly<Record<string, Pick>> }>()(()
   picks: {},
 }));
 
-/** The version a thread shows: the user's pick, until a newer version arrives. */
-export function useShownVideoVersion(threadRef: ScopedThreadRef, latest: number) {
+export function useShownVideoVersion(
+  threadRef: ScopedThreadRef,
+  latest: number,
+  availableVersions?: ReadonlyArray<number>,
+) {
   const key = scopedThreadKey(threadRef);
   const pick = useStore(({ picks }) => picks[key]);
   const select = (version: number) =>
     useStore.setState(({ picks }) => ({ picks: { ...picks, [key]: { version, latest } } }));
-  return [pick?.latest === latest ? pick.version : latest, select] as const;
+  const canKeepPick =
+    pick?.latest === latest &&
+    (availableVersions === undefined ||
+      pick.version === latest ||
+      availableVersions.includes(pick.version));
+  return [canKeepPick ? pick.version : latest, select] as const;
 }

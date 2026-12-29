@@ -4,6 +4,7 @@ import {
   resolveThreadWorkingStartedAt,
   threadRuntimeIsActive,
 } from "@t3tools/client-runtime/state/models";
+import { creatingVideoVersion } from "@t3tools/client-runtime/video-stage";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { VideoProject } from "@t3tools/contracts/video";
 import { ClapperboardIcon, SwatchBookIcon, UploadIcon } from "lucide-react";
@@ -32,6 +33,9 @@ import { VideoStage } from "./VideoStage";
 const selectIsThreadActive = (shell: EnvironmentThreadShell | null) =>
   threadRuntimeIsActive(shell?.runtime);
 
+const selectActiveRunId = (shell: EnvironmentThreadShell | null) =>
+  shell?.runtime?.activeRunId ?? null;
+
 const selectCreatingStartedAt = (shell: EnvironmentThreadShell | null) =>
   shell ? resolveThreadWorkingStartedAt(shell) : null;
 
@@ -50,6 +54,7 @@ export function VideoStagePanel(props: VideoStagePanelProps) {
   const gt = useGT();
   const video = useThreadVideo(props.threadRef);
   const isCreating = useQuietThreadShellSelector(props.threadRef, selectIsThreadActive);
+  const activeRunId = useQuietThreadShellSelector(props.threadRef, selectActiveRunId);
   const creatingStartedAt = useQuietThreadShellSelector(props.threadRef, selectCreatingStartedAt);
   const project = useEnvironmentQuery(video && videoEnvironment.project(video.target));
   if (video === null) {
@@ -70,6 +75,7 @@ export function VideoStagePanel(props: VideoStagePanelProps) {
         video={video}
         project={EMPTY_VIDEO_PROJECT}
         isCreating={isCreating}
+        activeRunId={activeRunId}
         creatingStartedAt={creatingStartedAt}
       />
     );
@@ -89,6 +95,7 @@ export function VideoStagePanel(props: VideoStagePanelProps) {
       video={video}
       project={project.data}
       isCreating={isCreating}
+      activeRunId={activeRunId}
       creatingStartedAt={creatingStartedAt}
     />
   );
@@ -99,16 +106,21 @@ function SelectedVersion(
     readonly video: ThreadVideo;
     readonly project: VideoProject;
     readonly isCreating: boolean;
+    readonly activeRunId: string | null;
     readonly creatingStartedAt: string | null;
   },
 ) {
-  const { video, project, isCreating, creatingStartedAt } = props;
+  const { video, project, isCreating, activeRunId, creatingStartedAt } = props;
   const { environmentId, input } = video.target;
   const hasSavedVersions = project.versions.length > 0;
   const lastSavedVersion = project.versions.at(-1)?.version ?? 0;
-  const creatingVersion = isCreating ? lastSavedVersion + 1 : null;
+  const creatingVersion = creatingVideoVersion(project.versions, isCreating, activeRunId);
   const latest = creatingVersion ?? Math.max(1, lastSavedVersion);
-  const [version, selectVersion] = useShownVideoVersion(props.threadRef, latest);
+  const [version, selectVersion] = useShownVideoVersion(
+    props.threadRef,
+    latest,
+    project.versions.map((entry) => entry.version),
+  );
   const isShowingCreating = creatingVersion !== null && version === creatingVersion;
   const view = useEnvironmentQuery(
     isShowingCreating || !hasSavedVersions

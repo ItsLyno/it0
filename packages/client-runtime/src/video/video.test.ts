@@ -3,6 +3,7 @@ import { expect, it } from "vite-plus/test";
 
 import { parseVideoMarkUrl, videoMarkUrl } from "./videoMarks.ts";
 import {
+  creatingVideoVersion,
   filmstripTiles,
   groupCaptionWords,
   isInternalVideoPrompt,
@@ -12,6 +13,7 @@ import {
   videoLearnRequest,
   videoRestyleRequest,
   videoStyleRequest,
+  videoVersionTabs,
   withVideoStyle,
 } from "./videoStage.ts";
 
@@ -84,6 +86,7 @@ it("the openings on offer are the rough cuts since the last final, each at its n
     story: { idea: "i", hookKind: "question", hookScore: 5, hookReason: "r", hookLine },
     parentVersion: null,
     style: null,
+    runId: null,
     lookSha: "",
     designSha: "",
     styleCoords: null,
@@ -138,4 +141,35 @@ it("detects internal video requests and keeps normal user prompts visible", () =
 it("strips the internal video style note from user messages", () => {
   expect(stripVideoStyleNote(withVideoStyle("Сделай монтаж", "helix"))).toBe("Сделай монтаж");
   expect(stripVideoStyleNote("Обычное сообщение")).toBe("Обычное сообщение");
+});
+
+it("tracks in-place final updates in the active run without adding a ghost next version tab", () => {
+  const meta = (version: number, stage: VideoStage, runId: string | null) => ({
+    version,
+    stage,
+    runId,
+    summary: `s${version}`,
+  });
+  const roughs = [meta(1, "rough", "r1"), meta(2, "rough", "r1")];
+  const finals = [meta(1, "final", "r2")];
+  const revised = [meta(1, "final", "r2"), meta(2, "final", "r3")];
+
+  expect(creatingVideoVersion(roughs, false, "r1")).toBeNull();
+  expect(creatingVideoVersion(roughs, true, "r1")).toBe(3);
+  expect(creatingVideoVersion(roughs, true, "r2")).toBe(3);
+  expect(creatingVideoVersion(finals, true, "r2")).toBe(1);
+  expect(creatingVideoVersion(finals, true, "r3")).toBe(2);
+  expect(creatingVideoVersion(revised, true, "r3")).toBe(2);
+
+  expect(videoVersionTabs(finals, 1, "Creating")).toEqual([
+    { version: 1, title: "Creating", creating: true },
+  ]);
+  expect(videoVersionTabs(finals, 2, "Creating")).toEqual([
+    { version: 1, title: "s1", creating: false },
+    { version: 2, title: "Creating", creating: true },
+  ]);
+  expect(videoVersionTabs(revised, 2, "Creating")).toEqual([
+    { version: 1, title: "s1", creating: false },
+    { version: 2, title: "Creating", creating: true },
+  ]);
 });

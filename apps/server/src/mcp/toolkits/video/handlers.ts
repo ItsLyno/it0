@@ -24,7 +24,10 @@ const toFailure = (error: VideoError) =>
 const inProject = Effect.fn("VideoToolkit.inProject")(function* <A, R>(
   use: (
     studio: VideoStudio.VideoStudio["Service"],
-    place: VideoStudio.VideoPlace & { readonly title: string },
+    place: VideoStudio.VideoPlace & {
+      readonly title: string;
+      readonly runId: string | undefined;
+    },
   ) => Effect.Effect<A, VideoError, R>,
 ) {
   const { caller } = yield* loadCaller();
@@ -36,7 +39,12 @@ const inProject = Effect.fn("VideoToolkit.inProject")(function* <A, R>(
     });
   }
   const studio = yield* VideoStudio.VideoStudio;
-  const place = { root, videoId: caller.id, title: caller.title };
+  const place = {
+    root,
+    videoId: caller.id,
+    title: caller.title,
+    runId: caller.activeRunId ?? undefined,
+  };
   return yield* use(studio, place).pipe(Effect.mapError(toFailure));
 });
 
@@ -142,10 +150,11 @@ export const layer = McpToolAccess.toLayer(VideoToolkit, {
   video_write_version: McpToolAccess.actsAsCaller(({ timeline: spec, dryRun, ...draft }) =>
     inProject((studio, place) =>
       Effect.gen(function* () {
+        const fullDraft = { ...draft, spec, runId: place.runId };
         const written =
           dryRun === true
-            ? { meta: null, ...(yield* studio.checkVersion(place, { ...draft, spec })) }
-            : yield* studio.writeVersion(place, { ...draft, spec });
+            ? { meta: null, ...(yield* studio.checkVersion(place, fullDraft)) }
+            : yield* studio.writeVersion(place, fullDraft);
         return {
           version: written.meta?.version ?? null,
           durationMs: written.timeline.durationMs,

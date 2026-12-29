@@ -15,6 +15,7 @@ import {
   videoMarkTitle,
   videoMarkUrl,
 } from "@t3tools/client-runtime/video-marks";
+import { creatingVideoVersion } from "@t3tools/client-runtime/video-stage";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { VideoMark, VideoProject } from "@t3tools/contracts/video";
 import { textDirection } from "@t3tools/shared/textDirection";
@@ -95,6 +96,9 @@ const EMPTY_VIDEO_PROJECT: VideoProject = {
 const selectIsThreadActive = (shell: EnvironmentThreadShell | null) =>
   threadRuntimeIsActive(shell?.runtime);
 
+const selectActiveRunId = (shell: EnvironmentThreadShell | null) =>
+  shell?.runtime?.activeRunId ?? null;
+
 const selectCreatingStartedAt = (shell: EnvironmentThreadShell | null) =>
   shell ? resolveThreadWorkingStartedAt(shell) : null;
 
@@ -110,15 +114,21 @@ export function VideoEditorShell(props: {
   const ownerWindow = useOwnerWindow();
   const video = useThreadVideo(props.threadRef);
   const isCreating = useQuietThreadShellSelector(props.threadRef, selectIsThreadActive);
+  const activeRunId = useQuietThreadShellSelector(props.threadRef, selectActiveRunId);
   const creatingStartedAt = useQuietThreadShellSelector(props.threadRef, selectCreatingStartedAt);
   const projectQuery = useEnvironmentQuery(video && videoEnvironment.project(video.target));
   const project = projectQuery.data ?? (video ? EMPTY_VIDEO_PROJECT : null);
 
-  const hasSavedVersions = (project?.versions.length ?? 0) > 0;
-  const lastSavedVersion = project?.versions.at(-1)?.version ?? 0;
-  const creatingVersion = isCreating ? lastSavedVersion + 1 : null;
+  const versions = project?.versions ?? [];
+  const hasSavedVersions = versions.length > 0;
+  const lastSavedVersion = versions.at(-1)?.version ?? 0;
+  const creatingVersion = creatingVideoVersion(versions, isCreating, activeRunId);
   const latest = creatingVersion ?? Math.max(1, lastSavedVersion);
-  const [version, selectVersion] = useShownVideoVersion(props.threadRef, latest);
+  const [version, selectVersion] = useShownVideoVersion(
+    props.threadRef,
+    latest,
+    versions.map((entry) => entry.version),
+  );
   const isShowingCreating = creatingVersion !== null && version === creatingVersion;
 
   const viewQuery = useEnvironmentQuery(

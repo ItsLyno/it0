@@ -608,6 +608,7 @@ export const VideoVersionMeta = Schema.Struct({
   designSha: Sha256,
   styleCoords: Schema.NullOr(StyleCoords),
   style: Schema.NullOr(VideoStyleId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  runId: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   createdAt: IsoDateTime,
   summary: VersionSummary,
 });

@@ -34,7 +34,7 @@ const LABELS: Readonly<Record<StyleLabel, string>> = {
   Balanced: msg("Balanced"),
 };
 
-const shownVersions = new Map<string, number>();
+const shownVersions = new Map<string, string>();
 const openedWhileCreating = new Set<string>();
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
@@ -51,15 +51,20 @@ export function VideoStyleCard(props: {
   const { data } = useEnvironmentQuery(video && videoEnvironment.project(video.target));
   const latest = data?.versions.at(-1);
   const version = latest?.version;
-  const [shown, select] = useShownVideoVersion(threadRef, version ?? 0);
+  const versionStamp = latest === undefined ? undefined : `${latest.version}:${latest.createdAt}`;
+  const [shown, select] = useShownVideoVersion(
+    threadRef,
+    version ?? 0,
+    data?.versions.map((entry) => entry.version),
+  );
   const hasVideoProject = latest !== undefined || (data?.media.length ?? 0) > 0;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the right panel when the server has a version this window has not shown
   useEffect(() => {
     const threadKey = scopedThreadKey(threadRef);
-    if (version === undefined || shownVersions.get(threadKey) === version) return;
-    shownVersions.set(threadKey, version);
+    if (versionStamp === undefined || shownVersions.get(threadKey) === versionStamp) return;
+    shownVersions.set(threadKey, versionStamp);
     useRightPanelStore.getState().open(threadRef, "video");
-  }, [version, threadRef]);
+  }, [versionStamp, threadRef]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the right panel automatically when video generation starts
   useEffect(() => {
     const threadKey = scopedThreadKey(threadRef);
@@ -92,7 +97,7 @@ export function VideoStyleCard(props: {
         />
       ) : (
         <StylePad
-          key={latest.version}
+          key={`${latest.version}:${latest.createdAt}`}
           version={latest.version}
           start={latest.styleCoords ?? CENTER}
           canSend={props.canSend}

@@ -5,7 +5,7 @@ description: Cut videos (Reels, TikTok, Shorts, YouTube) from raw footage in an 
 
 # Video editor
 
-You edit with data and code. The timeline says what plays and when. The look (TSX) says how it is drawn. The design system (TSX) holds the colours, fonts and components. Every save makes a new version; versions are never overwritten.
+You edit with data and code. The timeline says what plays and when. The look (TSX) says how it is drawn. The design system (TSX) holds the colours, fonts and components. Saving a `final` removes the earlier rough cuts, and follow-up `final` saves during the same turn update that version in place so QC fixes do not multiply versions; a new user request creates the next version.
 
 A project is a folder of shared footage. Each chat in it makes its own video with its own versions, so v1 here is not v1 of another chat.
 
@@ -185,7 +185,7 @@ A request can carry marks the user placed on a version: a point, a box or a stre
 
 ## Check every QC frame
 
-Run `video_render_qc` on the exact final version. It samples up to 24 frames across the cut, including caption gaps between graphics. Open every returned image and compare it with the chosen skill and any reference. If a check fails, use that version as the base, change only the offending timing, framing or graphic, save and inspect a fresh set. Never reuse approval from an older version. If you cannot inspect the frames or a problem persists, state what remains unverified and hold the export. Export only the checked version when the user asks.
+Run `video_render_qc` on the exact final version. It samples up to 24 frames across the cut, including caption gaps between graphics. Open every returned image and compare it with the chosen skill and any reference. If a check fails, change only the offending timing, framing or graphic, save again (it updates the current final version in place during this turn) and inspect a fresh set. Never reuse approval from an older check. If you cannot inspect the frames or a problem persists, state what remains unverified and hold the export. Export only the checked version when the user asks.
 
 - No text or graphics over the face; a word behind the head can still be read.
 - Every step of a scene shows what is said at that moment, and nothing overlaps or runs past its box.

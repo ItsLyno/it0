@@ -190,9 +190,13 @@ it.layer(layerStudio)("VideoStudio", (it) => {
     Effect.gen(function* () {
       const { video, studio } = yield* inProject;
       yield* studio.writeVersion(video("a"), {
-        summary: "first",
+        summary: "rough",
         ...rough,
         styleCoords: { pace: 0.9, effects: 0.9 },
+      });
+      yield* studio.writeVersion(video("a"), {
+        summary: "first",
+        stage: "final",
       });
       const first = yield* studio.readVersion(video("a"), 1);
       const added = yield* studio.addMark(video("a"), mark);
@@ -245,6 +249,160 @@ it.layer(layerStudio)("VideoStudio", (it) => {
       expect(first.meta).toMatchObject({ stage: "rough", story: { hookLine: "Привет." } });
       expect(final.meta).toMatchObject({ stage: "final", story: first.meta.story });
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "saving a final deletes previous rough cuts and starts cleanly after existing finals",
+    () =>
+      Effect.gen(function* () {
+        const { root, video, studio, fileSystem } = yield* inProject;
+        const place = video("a");
+        yield* studio.writeVersion(place, { summary: "r1", ...rough, runId: "run-rough" });
+        yield* studio.writeVersion(place, { summary: "r2", ...rough, runId: "run-rough" });
+        yield* studio.writeVersion(place, { summary: "r3", ...rough, runId: "run-rough" });
+        expect((yield* studio.project(place)).versions.map(({ version }) => version)).toEqual([
+          1, 2, 3,
+        ]);
+
+        const final = yield* studio.writeVersion(place, {
+          summary: "final from r2",
+          stage: "final",
+          baseVersion: 2,
+          style: "blue_desk",
+          runId: "run-final-1",
+        });
+
+        expect(final.meta).toMatchObject({
+          version: 1,
+          parentVersion: null,
+          stage: "final",
+          style: "blue_desk",
+          runId: "run-final-1",
+        });
+        expect(
+          (yield* studio.project(place)).versions.map(({ version, stage }) => ({ version, stage })),
+        ).toEqual([{ version: 1, stage: "final" }]);
+        expect(yield* fileSystem.exists(`${root}/.studio/videos/a/versions/v2`)).toBe(false);
+        expect(yield* fileSystem.exists(`${root}/.studio/videos/a/versions/v3`)).toBe(false);
+
+        yield* studio.writeVersion(place, {
+          summary: "r4",
+          stage: "rough",
+          ...rough,
+          runId: "run-rough-2",
+        });
+        yield* studio.writeVersion(place, {
+          summary: "r5",
+          stage: "rough",
+          ...rough,
+          runId: "run-rough-2",
+        });
+        const secondFinal = yield* studio.writeVersion(place, {
+          summary: "second final",
+          stage: "final",
+          baseVersion: 3,
+          runId: "run-final-2",
+        });
+
+        expect(secondFinal.meta).toMatchObject({
+          version: 2,
+          parentVersion: null,
+          stage: "final",
+          runId: "run-final-2",
+        });
+        expect(
+          (yield* studio.project(place)).versions.map(({ version, stage }) => ({ version, stage })),
+        ).toEqual([
+          { version: 1, stage: "final" },
+          { version: 2, stage: "final" },
+        ]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refining a final in the same run replaces it in place while a new run creates the next version",
+    () =>
+      Effect.gen(function* () {
+        const { root, video, studio, fileSystem } = yield* inProject;
+        const place = video("a");
+        yield* studio.writeVersion(place, { summary: "r1", ...rough, runId: "run-rough" });
+        yield* studio.writeVersion(place, { summary: "r2", ...rough, runId: "run-rough" });
+
+        const firstFinal = yield* studio.writeVersion(place, {
+          summary: "initial final",
+          stage: "final",
+          baseVersion: 2,
+          style: "blue_desk",
+          runId: "run-final-1",
+        });
+        yield* fileSystem.makeDirectory(`${root}/.studio/videos/a/versions/v1/qc`, {
+          recursive: true,
+        });
+        yield* fileSystem.writeFileString(
+          `${root}/.studio/videos/a/versions/v1/qc/0ms.png`,
+          "old-qc",
+        );
+
+        const refinedSameBase = yield* studio.writeVersion(place, {
+          summary: "qc fix 1",
+          stage: "final",
+          baseVersion: 2,
+          styleCoords: { pace: 0.7, effects: 0.6 },
+          runId: "run-final-1",
+        });
+        const refinedLatest = yield* studio.writeVersion(place, {
+          summary: "qc fix 2",
+          runId: "run-final-1",
+        });
+
+        expect(firstFinal.meta.version).toBe(1);
+        expect(refinedSameBase.meta).toMatchObject({
+          version: 1,
+          parentVersion: null,
+          style: "blue_desk",
+          styleCoords: { pace: 0.7, effects: 0.6 },
+          runId: "run-final-1",
+        });
+        expect(refinedLatest.meta).toMatchObject({
+          version: 1,
+          parentVersion: null,
+          summary: "qc fix 2",
+          style: "blue_desk",
+          styleCoords: { pace: 0.7, effects: 0.6 },
+          runId: "run-final-1",
+        });
+        expect(yield* fileSystem.exists(`${root}/.studio/videos/a/versions/v1/qc/0ms.png`)).toBe(
+          false,
+        );
+        expect((yield* studio.project(place)).versions.map(({ version }) => version)).toEqual([1]);
+
+        yield* studio.addMark(place, mark);
+        const nextTurn = yield* studio.writeVersion(place, {
+          summary: "user revision pass 1",
+          baseVersion: 1,
+          markIds: ["m1"],
+          runId: "run-final-2",
+        });
+        const nextTurnFix = yield* studio.writeVersion(place, {
+          summary: "user revision qc fix",
+          baseVersion: 2,
+          runId: "run-final-2",
+        });
+
+        expect(nextTurn.meta).toMatchObject({ version: 2, parentVersion: 1, runId: "run-final-2" });
+        expect(nextTurnFix.meta).toMatchObject({
+          version: 2,
+          parentVersion: 1,
+          summary: "user revision qc fix",
+          runId: "run-final-2",
+        });
+        expect((yield* studio.readVersion(place, 2)).marks).toMatchObject([
+          { id: "m1", note: "bigger" },
+        ]);
+        expect((yield* studio.project(place)).versions.map(({ version }) => version)).toEqual([
+          1, 2,
+        ]);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("a version saved before rough cuts existed still opens and takes edits", () =>
@@ -527,7 +685,7 @@ it.layer(layerStudio)("VideoStudio", (it) => {
         spec: { ...spec, music, color, sfx: [{ sound: "hit", segment: "s1", word: 0 }] },
       });
       yield* studio.writeVersion(place, { summary: "New graphics", style: "blue_desk" });
-      const saved = yield* studio.readVersion(place, 3);
+      const saved = yield* studio.readVersion(place, 2);
       expect(saved.timeline).toMatchObject({ music, color, sfx: [{ sound: "hit" }] });
       expect(saved.sources.has(music.mediaKey)).toBe(true);
       const refused = yield* Effect.flip(studio.moveMedia(root, music.mediaKey, null));
