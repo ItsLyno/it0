@@ -1,0 +1,75 @@
+name: Attach release artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Source Release workflow run ID containing desktop-win-x64, cli-win-x64, cli-linux-x64"
+        required: true
+        type: string
+      tag:
+        description: "Target release tag (for example v0.1.0-beta.2)"
+        required: true
+        type: string
+      publish:
+        description: "Publish draft release after uploading artifacts"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  attach:
+    name: Attach Windows and Linux artifacts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_RUN_ID: ${{ inputs.run_id }}
+      RELEASE_TAG: ${{ inputs.tag }}
+      PUBLISH_RELEASE: ${{ inputs.publish }}
+    steps:
+      - name: Download artifacts from source run
+        run: |
+          mkdir -p staging/from-run staging/release
+          gh run download "$SOURCE_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            -n desktop-win-x64 \
+            -n cli-win-x64 \
+            -n cli-linux-x64 \
+            -D staging/from-run
+          find staging/from-run -type f ! -name "builder-debug.yml" -exec cp -v {} staging/release/ \;
+          ls -lh staging/release/
+
+      - name: Download existing release assets for SHA256SUMS
+        run: |
+          gh release download "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            -D staging/existing \
+            --clobber
+          cp -vn staging/existing/* staging/release/ || true
+          rm -f staging/release/SHA256SUMS
+          ls -lh staging/release/
+
+      - name: Generate SHA256SUMS and upload artifacts
+        run: |
+          (cd staging/release && sha256sum * > SHA256SUMS)
+          cat staging/release/SHA256SUMS
+          files=$(find staging/from-run -type f ! -name "builder-debug.yml" -printf "staging/release/%f ")
+          gh release upload "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber \
+            $files \
+            staging/release/SHA256SUMS
+
+      - name: Publish release
+        if: ${{ env.PUBLISH_RELEASE == 'true' }}
+        run: |
+          gh release edit "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft=false \
+            --prerelease
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"
