@@ -23,7 +23,6 @@ describe("fetchLatestRelease", () => {
       ],
     };
     const fetchMock = vi.fn(async () => Response.json(release));
-    vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(fetchLatestRelease()).resolves.toEqual(release);
@@ -48,7 +47,6 @@ describe("fetchLatestRelease", () => {
       .mockResolvedValueOnce(
         Response.json([{ ...prerelease, draft: true, tag_name: "v0.0.3-draft" }, prerelease]),
       );
-    vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(fetchLatestRelease()).resolves.toEqual(prerelease);
@@ -59,7 +57,6 @@ describe("fetchLatestRelease", () => {
   });
 
   it("rejects on GitHub API rate-limit errors", async () => {
-    vi.stubGlobal("sessionStorage", { getItem: () => null });
     vi.stubGlobal("fetch", async () =>
       Response.json({ message: "API rate limit exceeded" }, { status: 403 }),
     );

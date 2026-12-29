@@ -3,7 +3,6 @@ export const RELEASES_URL = `https://github.com/${REPO}/releases`;
 
 const LATEST_API_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
 const LIST_API_URL = `https://api.github.com/repos/${REPO}/releases?per_page=10`;
-const CACHE_KEY = "it0-latest-release";
 
 export interface ReleaseAsset {
   readonly name: string;
@@ -32,29 +31,14 @@ async function fetchNewestPublishedRelease(): Promise<Release> {
 }
 
 export async function fetchLatestRelease(): Promise<Release> {
-  let cached: string | null = null;
-  try {
-    cached = sessionStorage.getItem(CACHE_KEY);
-  } catch {}
-  if (cached) return JSON.parse(cached) as Release;
-
   const response = await fetch(LATEST_API_URL);
-  let release: Release;
   if (response.status === 404) {
-    release = await fetchNewestPublishedRelease();
-  } else if (!response.ok) {
+    return fetchNewestPublishedRelease();
+  }
+  if (!response.ok) {
     throw new Error(`GitHub API responded ${response.status}`);
-  } else {
-    release = (await response.json()) as Release;
   }
-
-  if (release?.assets) {
-    try {
-      sessionStorage.setItem(CACHE_KEY, JSON.stringify(release));
-    } catch {}
-  }
-
-  return release;
+  return (await response.json()) as Release;
 }
 
 export function matchReleaseAsset(assets: readonly ReleaseAsset[], suffix: string): string | null {
