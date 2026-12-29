@@ -312,6 +312,44 @@ describe("DesktopBackendConfiguration", () => {
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
+  it.effect("resolvePrimary exposes bundled video-runtime without probing assets.asar", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-desktop-backend-config-test-",
+      });
+      const resourcesPath = path.join(baseDir, "resources");
+      const videoRuntime = path.join(resourcesPath, "video-runtime");
+      yield* fileSystem.makeDirectory(path.join(videoRuntime, "scripts"), { recursive: true });
+      yield* fileSystem.writeFileString(path.join(videoRuntime, "scripts", "render.mjs"), "");
+
+      const config = yield* Effect.gen(function* () {
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        return yield* configuration.resolvePrimary;
+      }).pipe(
+        Effect.provide(
+          layerBackendConfiguration().pipe(
+            Layer.provideMerge(layerServerExposure),
+            Layer.provideMerge(DesktopAppSettings.layerTest()),
+            Layer.provideMerge(DesktopWslEnvironment.layerTest()),
+            Layer.provideMerge(DesktopWslServerTree.layerTest()),
+            Layer.provideMerge(
+              layerEnvironment(baseDir, {
+                platform: "win32",
+                isPackaged: true,
+                resourcesPath,
+              }),
+            ),
+          ),
+        ),
+        Effect.provideService(HostProcess.Platform, "win32"),
+      );
+
+      assert.strictEqual(config.env.T3CODE_DESKTOP_VIDEO_RUNTIME, videoRuntime);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
   it.effect("resolveWsl pins a default-tracking run to the concrete default distro", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

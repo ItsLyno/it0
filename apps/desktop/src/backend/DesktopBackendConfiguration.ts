@@ -910,7 +910,9 @@ export const make = Effect.gen(function* () {
     const videoRuntimeDirectory = environment.path.join(environment.resourcesPath, "video-runtime");
     const hasVideoRuntime =
       environment.isPackaged &&
-      (yield* fileSystem.exists(environment.path.join(videoRuntimeDirectory, "assets.asar")));
+      (yield* fileSystem
+        .exists(environment.path.join(videoRuntimeDirectory, "scripts", "render.mjs"))
+        .pipe(Effect.orElseSucceed(() => false)));
     return yield* resolvePrimaryStartConfig({
       ...shared,
       resourceMonitorPath,
