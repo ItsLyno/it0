@@ -2124,4 +2124,129 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.effect(
+    "issues and serves bundled video runtime assets without openMediaFile inode binding",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const runtimeRoot = yield* fs.makeTempDirectoryScoped({
+            prefix: "t3-bundled-video-assets-",
+          });
+          const assetsRoot = path.join(runtimeRoot, "assets.asar");
+          const posterPath = path.join(assetsRoot, "styles", "marquee", "poster.jpg");
+          const clipPath = path.join(assetsRoot, "styles", "marquee", "clip.mp4");
+          const sfxPath = path.join(assetsRoot, "sfx", "air-whoosh.mp3");
+          const designPath = path.join(assetsRoot, "styles", "marquee", "design.tsx");
+          const externalPath = path.join(runtimeRoot, "external.jpg");
+          yield* fs.makeDirectory(path.dirname(posterPath), { recursive: true });
+          yield* fs.makeDirectory(path.dirname(sfxPath), { recursive: true });
+          const posterBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+          const clipBytes = new Uint8Array(Array.from({ length: 32 }, (_, index) => index));
+          const sfxBytes = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0]);
+          yield* fs.writeFile(posterPath, posterBytes);
+          yield* fs.writeFile(clipPath, clipBytes);
+          yield* fs.writeFile(sfxPath, sfxBytes);
+          yield* fs.writeFileString(
+            designPath,
+            "export default function Design() { return null; }",
+          );
+          yield* fs.writeFile(externalPath, posterBytes);
+
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const shared = yield* Layer.build(
+            Layer.mergeAll(
+              layerTest,
+              Layer.succeed(Orchestrator.OrchestratorV2, orchestrator),
+              Layer.succeed(HostProcess.Environment, {
+                T3CODE_DESKTOP_VIDEO_RUNTIME: runtimeRoot,
+              }),
+            ),
+          );
+
+          const issue = (filePath: string) =>
+            issueAssetUrl({
+              resource: {
+                _tag: "media-file",
+                threadId: ThreadId.make("video"),
+                path: filePath,
+              },
+            }).pipe(Effect.provide(shared));
+
+          const [posterIssued, clipIssued, sfxIssued, externalIssued] = yield* Effect.all([
+            issue(posterPath),
+            issue(clipPath),
+            issue(sfxPath),
+            issue(externalPath),
+          ]);
+          const designError = yield* issue(designPath).pipe(Effect.flip);
+          expect(designError).toBeInstanceOf(AssetPreviewTypeValidationError);
+
+          const resolveIssued = (relativeUrl: string, overrideName?: string) => {
+            const suffix = relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+            const separator = suffix.indexOf("/");
+            return resolveAsset(
+              suffix.slice(0, separator),
+              overrideName ?? suffix.slice(separator + 1),
+            ).pipe(Effect.provide(shared));
+          };
+
+          const resolvedPoster = yield* resolveIssued(posterIssued.relativeUrl);
+          expect(resolvedPoster).toEqual({
+            kind: "file",
+            path: yield* fs.realPath(posterPath),
+            mimeType: "image/jpeg",
+          });
+          expect(yield* resolveIssued(posterIssued.relativeUrl, "clip.mp4")).toBeNull();
+
+          const resolvedExternal = yield* resolveIssued(externalIssued.relativeUrl);
+          expect(resolvedExternal?.kind).toBe("file");
+          expect(
+            resolvedExternal !== null && "file" in resolvedExternal
+              ? resolvedExternal.file
+              : undefined,
+          ).toBeDefined();
+
+          const { handler, dispose } = HttpRouter.toWebHandler(
+            layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+            { disableLogger: true },
+          );
+          yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+          const posterResponse = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${posterIssued.relativeUrl}`)),
+          );
+          expect(posterResponse.status).toBe(200);
+          expect(posterResponse.headers.get("content-type")).toBe("image/jpeg");
+          expect(new Uint8Array(yield* Effect.promise(() => posterResponse.arrayBuffer()))).toEqual(
+            posterBytes,
+          );
+
+          const clipRangeResponse = yield* Effect.promise(() =>
+            handler(
+              new Request(`http://localhost${clipIssued.relativeUrl}`, {
+                headers: { range: "bytes=4-11" },
+              }),
+            ),
+          );
+          expect(clipRangeResponse.status).toBe(206);
+          expect(clipRangeResponse.headers.get("content-type")).toBe("video/mp4");
+          expect(clipRangeResponse.headers.get("content-range")).toBe("bytes 4-11/32");
+          expect(
+            new Uint8Array(yield* Effect.promise(() => clipRangeResponse.arrayBuffer())),
+          ).toEqual(clipBytes.subarray(4, 12));
+
+          const sfxResponse = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${sfxIssued.relativeUrl}`)),
+          );
+          expect(sfxResponse.status).toBe(200);
+          expect(sfxResponse.headers.get("content-type")).toBe("audio/mpeg");
+          expect(new Uint8Array(yield* Effect.promise(() => sfxResponse.arrayBuffer()))).toEqual(
+            sfxBytes,
+          );
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

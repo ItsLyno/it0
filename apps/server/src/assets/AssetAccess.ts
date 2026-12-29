@@ -69,6 +69,7 @@ import {
   type OpenMediaFile,
 } from "./MediaFile.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
+import { bundledVideoDirectory } from "../video/runtimeDirectory.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 export const ASSET_ROUTE_PREFIX = "/api/assets";
@@ -152,6 +153,13 @@ const AssetClaimsSchema = Schema.Union([
     download: Schema.optionalKey(Schema.Boolean),
     device: Schema.String,
     inode: Schema.String,
+    expiresAt: Schema.Number,
+  }),
+  Schema.Struct({
+    version: Schema.Literal(1),
+    kind: Schema.Literal("bundled-video-asset"),
+    relativePath: Schema.String,
+    download: Schema.optionalKey(Schema.Boolean),
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -340,6 +348,17 @@ const resolveCanonicalFile = Effect.fn("AssetAccess.resolveCanonicalFile")(funct
   return (yield* isServerInternalPath(canonicalFile)) ? null : canonicalFile;
 });
 
+const bundledVideoAssetsRoot = Effect.gen(function* () {
+  const bundled = yield* bundledVideoDirectory;
+  if (!bundled) return null;
+  const path = yield* Path.Path;
+  return Option.getOrNull(
+    yield* ProjectFaviconResolver.optionOnNotFound(
+      canonicalPath(path.join(bundled, "assets.asar")),
+    ),
+  );
+}).pipe(Effect.orElseSucceed(() => null));
+
 const resolveCanonicalWorkspaceFile = Effect.fn("AssetAccess.resolveCanonicalWorkspaceFile")(
   function* (input: {
     readonly workspaceRoot: string;
@@ -454,6 +473,25 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
       input.resource.disposition === "attachment";
     if (!download && hostPreviewMimeTypeFromExtension(path.extname(canonicalFile)) === null) {
       return yield* new AssetPreviewTypeValidationError({ resource: input.resource });
+    }
+    const bundledAssetsRoot = yield* bundledVideoAssetsRoot;
+    if (
+      bundledAssetsRoot !== null &&
+      canonicalFile !== bundledAssetsRoot &&
+      isWithinRoot(path, canonicalFile, bundledAssetsRoot)
+    ) {
+      return {
+        claims: {
+          version: 1 as const,
+          kind: "bundled-video-asset" as const,
+          relativePath: path.relative(bundledAssetsRoot, canonicalFile).replaceAll(path.sep, "/"),
+          ...(download ? { download: true } : {}),
+          expiresAt: input.expiresAt,
+        },
+        fileName: path.basename(canonicalFile),
+        fileRevision: undefined,
+        imageDimensions: null,
+      };
     }
     const wantsDimensions = HEADER_IMAGE_EXTENSIONS.has(path.extname(canonicalFile).toLowerCase());
     const opened = yield* openMediaFile(canonicalFile).pipe(
@@ -1131,6 +1169,41 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   const decodedPath = decodeRelativePath(relativePath);
   if (decodedPath === null) return null;
   const path = yield* Path.Path;
+  if (claims.kind === "bundled-video-asset") {
+    const bundledAssetsRoot = yield* bundledVideoAssetsRoot;
+    if (bundledAssetsRoot === null) return null;
+    const candidate = path.resolve(bundledAssetsRoot, claims.relativePath);
+    if (candidate === bundledAssetsRoot || !isWithinRoot(path, candidate, bundledAssetsRoot)) {
+      return null;
+    }
+    if (decodedPath !== path.basename(candidate)) return null;
+    const canonicalFile = yield* resolveCanonicalFile(candidate).pipe(
+      Effect.tapError((cause) =>
+        Effect.logError("Failed to resolve bundled video asset path.", {
+          relativePath: claims.relativePath,
+          cause,
+        }),
+      ),
+      Effect.orElseSucceed(() => null),
+    );
+    if (
+      canonicalFile === null ||
+      canonicalFile === bundledAssetsRoot ||
+      !isWithinRoot(path, canonicalFile, bundledAssetsRoot)
+    ) {
+      return null;
+    }
+    const mimeType = claims.download
+      ? "application/octet-stream"
+      : hostPreviewMimeTypeFromExtension(path.extname(canonicalFile));
+    if (!mimeType) return null;
+    return {
+      kind: "file",
+      path: canonicalFile,
+      mimeType,
+      ...(claims.download ? { download: true, fileName: path.basename(canonicalFile) } : {}),
+    } satisfies ResolvedAsset;
+  }
   if (claims.kind === "media-file-exact") {
     if (decodedPath !== path.basename(claims.filePath)) return null;
     const canonicalFile = yield* resolveCanonicalFile(claims.filePath).pipe(
