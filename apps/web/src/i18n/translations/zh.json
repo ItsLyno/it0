@@ -11206,6 +11206,7 @@
   "a7b820c71d9be4f9": "Point at what to change",
   "41a6e2af1e8c37c8": ["Click a thing or drag a box on the video, or hold", " ", { "i": 1, "v": "v" }, " and drag across the filmstrip. Marks go with your next message."],
   "3ac8c179de811b82": "Removed from the project",
+  "2cf38db5a9c5ea4d": "原文件保留在原位置。",
   "f19cb427e78a62a9": ["The file is kept in ", ["folder"], "."],
   "ac67d8760d2789ca": "Could not move the file",
   "4a4afb9c72263698": "Could not rename the file",

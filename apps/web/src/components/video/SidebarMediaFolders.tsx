@@ -168,7 +168,7 @@ function MediaLibrary(props: {
         return;
       }
       if (clicked === "remove") {
-        void move(file.mediaKey, null);
+        void move(file.mediaKey, null, undefined, { linked: file.linked });
         return;
       }
       if (clicked.startsWith("move:")) {

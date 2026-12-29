@@ -236,7 +236,7 @@ function LibraryDrawerContent(props: {
           store.setPrompt(props.composerTarget, `${current}${sep}${mention} `);
         }
       } else if (clicked === "remove") {
-        void mediaActions.move(file.mediaKey, null);
+        void mediaActions.move(file.mediaKey, null, undefined, { linked: file.linked });
       } else if (clicked?.startsWith("move:")) {
         const folder = clicked.slice(5) as VideoMediaFolder;
         void mediaActions.move(file.mediaKey, folder);

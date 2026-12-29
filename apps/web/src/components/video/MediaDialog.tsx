@@ -62,7 +62,12 @@ export function useMediaActions(environmentId: EnvironmentId, cwd: string) {
   const moveMedia = useAtomCommand(videoEnvironment.moveMedia, { reportFailure: false });
   const prepareMedia = useAtomCommand(videoEnvironment.prepareMedia, { reportFailure: false });
   const canEdit = useAtomValue(videoEnvironment.moveMedia.permissionAtom(environmentId));
-  const move = async (mediaKey: string, folder: VideoMediaFolder | null, name?: string) => {
+  const move = async (
+    mediaKey: string,
+    folder: VideoMediaFolder | null,
+    name?: string,
+    options?: { readonly linked?: boolean | undefined },
+  ) => {
     const result = await moveMedia({
       environmentId,
       input: name === undefined ? { cwd, mediaKey, folder } : { cwd, mediaKey, folder, name },
@@ -73,7 +78,9 @@ export function useMediaActions(environmentId: EnvironmentId, cwd: string) {
           stackedThreadToast({
             type: "success",
             title: gt`Removed from the project`,
-            description: gt`The file is kept in ${{ folder: ".studio/trash" }}.`,
+            description: options?.linked
+              ? gt`The original file stays where it is.`
+              : gt`The file is kept in ${{ folder: ".studio/trash" }}.`,
           }),
         );
       }
@@ -123,7 +130,7 @@ export function MediaDialog(props: {
   const [draftName, setDraftName] = useState(stem);
   const moveAndClose = (folder: VideoMediaFolder | null) => {
     onClose();
-    void move(file.mediaKey, folder);
+    void move(file.mediaKey, folder, undefined, { linked: file.linked });
   };
   const startRename = () => {
     setDraftName(stem);
