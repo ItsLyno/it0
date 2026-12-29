@@ -640,6 +640,7 @@ export const VideoMediaFile = Schema.Struct({
   probe: Schema.NullOr(VideoProbe),
   status: Schema.Literals(["preparing", "ready", "failed"]),
   problem: Schema.NullOr(Schema.String),
+  linked: Schema.optionalKey(Schema.Boolean),
 });
 export type VideoMediaFile = typeof VideoMediaFile.Type;
 
@@ -738,10 +739,14 @@ export const VideoImportInput = Schema.Struct({
   folder: VideoMediaFolder,
   name: VideoMediaFileName,
   sizeBytes: PositiveInt,
+  sourcePath: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(4_096))),
 });
 export type VideoImportInput = typeof VideoImportInput.Type;
 
-export const VideoImportResult = Schema.Struct({ uploadUrl: Schema.String });
+export const VideoImportResult = Schema.Struct({
+  uploadUrl: Schema.NullOr(Schema.String),
+  fileName: Schema.optionalKey(VideoMediaFileName),
+});
 export type VideoImportResult = typeof VideoImportResult.Type;
 
 /**

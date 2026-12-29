@@ -74,6 +74,7 @@ const layerMedia = Layer.effect(
                   sizeBytes: 1,
                   probe: isPrepared ? probe : null,
                   isPrepared,
+                  missingSource: null,
                 };
               }),
             ),
@@ -103,6 +104,8 @@ const layerMedia = Layer.effect(
               }),
       extractFrame: () => Effect.void,
       cutClip: () => Effect.void,
+      moveIndex: () => Effect.void,
+      pruneCache: () => Effect.void,
     });
   }),
 );
@@ -721,6 +724,76 @@ it.layer(layerStudio)("VideoStudio", (it) => {
       expect(yield* fileSystem.exists(`${root}/media/main/take.mp4`)).toBe(true);
     }).pipe(Effect.scoped),
   );
+
+  it.effect(
+    "importLocal places same-volume files without duplicating and skips duplicates in place",
+    () =>
+      Effect.gen(function* () {
+        const { root, studio, fileSystem } = yield* inProject;
+        const outside = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-video-src-" });
+        const source = `${outside}/raw-take.mp4`;
+        yield* fileSystem.writeFileString(source, "raw-video-bytes");
+
+        const imported = yield* studio.importLocal({
+          root,
+          folder: "main",
+          name: "raw-take.mp4",
+          sizeBytes: "raw-video-bytes".length,
+          sourcePath: source,
+        });
+        expect(Option.getOrUndefined(imported)).toBe("raw-take.mp4");
+        expect(yield* fileSystem.readFileString(`${root}/media/main/raw-take.mp4`)).toBe(
+          "raw-video-bytes",
+        );
+
+        const alreadyThere = yield* studio.importLocal({
+          root,
+          folder: "main",
+          name: "raw-take.mp4",
+          sizeBytes: "raw-video-bytes".length,
+          sourcePath: `${root}/media/main/raw-take.mp4`,
+        });
+        expect(Option.getOrUndefined(alreadyThere)).toBe("raw-take.mp4");
+        expect(yield* fileSystem.readDirectory(`${root}/media/main`)).toEqual(["raw-take.mp4"]);
+
+        const wrongSize = yield* studio.importLocal({
+          root,
+          folder: "main",
+          name: "raw-take.mp4",
+          sizeBytes: 999,
+          sourcePath: source,
+        });
+        expect(Option.isNone(wrongSize)).toBe(true);
+
+        const nonMedia = `${outside}/notes.txt`;
+        yield* fileSystem.writeFileString(nonMedia, "hello");
+        const rejected = yield* studio.importLocal({
+          root,
+          folder: "main",
+          name: "notes.txt",
+          sizeBytes: 5,
+          sourcePath: nonMedia,
+        });
+        expect(Option.isNone(rejected)).toBe(true);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("removing a symlink deletes only the link and leaves the original file untouched", () =>
+    Effect.gen(function* () {
+      const { root, studio, fileSystem } = yield* inProject;
+      const outside = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-video-ext-" });
+      const original = `${outside}/external.mov`;
+      yield* fileSystem.writeFileString(original, "external-bytes");
+      yield* fileSystem.makeDirectory(`${root}/media/b-roll`, { recursive: true });
+      yield* fileSystem.symlink(original, `${root}/media/b-roll/external.mov`);
+
+      yield* studio.moveMedia(root, "media/b-roll/external.mov", null);
+
+      expect(yield* fileSystem.readDirectory(`${root}/media/b-roll`)).toEqual([]);
+      expect(yield* fileSystem.exists(`${root}/.studio/trash/external.mov`)).toBe(false);
+      expect(yield* fileSystem.exists(original)).toBe(true);
+    }).pipe(Effect.scoped),
+  );
 });
 
 it("parses integrated loudness from an ebur128 summary", () => {
@@ -823,7 +896,7 @@ it.effect("VideoMedia prepares the preview in software when the Mac encoder refu
 );
 
 it.effect(
-  "VideoMedia refines a cached unrefined transcript from audio-master.wav without re-transcribing",
+  "VideoMedia refines a cached unrefined transcript from audio-master.m4a without re-transcribing",
   () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -835,9 +908,15 @@ it.effect(
       const fakeFfmpeg = Layer.succeed(Ffmpeg.Ffmpeg, {
         probe: () => Effect.succeed({ ...probe, durationMs: 2_000 }),
         normalizeLoudness: ({ target }) =>
-          fileSystem.writeFile(target, makeSilentThenToneWav()).pipe(Effect.orDie),
-        run: (args) =>
-          fileSystem.writeFileString(args.at(-1) ?? "", "ok").pipe(Effect.orDie, Effect.as("")),
+          fileSystem.writeFileString(target, "m4a").pipe(Effect.orDie),
+        run: (args) => {
+          const target = args.at(-1) ?? "";
+          return target.endsWith(".f32")
+            ? fileSystem
+                .writeFile(target, makeSilentThenToneF32())
+                .pipe(Effect.orDie, Effect.as(""))
+            : fileSystem.writeFileString(target, "ok").pipe(Effect.orDie, Effect.as(""));
+        },
       });
       const fakeTranscriber = Layer.succeed(VideoTranscriber.VideoTranscriber, {
         transcribe: () =>
@@ -868,32 +947,113 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-function makeSilentThenToneWav() {
+function makeSilentThenToneF32() {
   const sampleRate = 16_000;
   const totalSamples = sampleRate * 2;
-  const dataSize = totalSamples * 2;
-  const buffer = new ArrayBuffer(44 + dataSize);
-  const view = new DataView(buffer);
-  const writeAscii = (offset: number, text: string) => {
-    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
-  };
-  writeAscii(0, "RIFF");
-  view.setUint32(4, 36 + dataSize, true);
-  writeAscii(8, "WAVE");
-  writeAscii(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  writeAscii(36, "data");
-  view.setUint32(40, dataSize, true);
+  const samples = new Float32Array(totalSamples);
   const speechStart = Math.round(0.6 * sampleRate);
   for (let i = speechStart; i < totalSamples; i++) {
-    const sample = Math.round(0.3 * Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 32_767);
-    view.setInt16(44 + i * 2, sample, true);
+    samples[i] = 0.3 * Math.sin((2 * Math.PI * 440 * i) / sampleRate);
   }
-  return new Uint8Array(buffer);
+  return new Uint8Array(samples.buffer);
 }
+
+it.effect("placeLocalMedia falls back from clone to hardlink to symlink across strategies", () =>
+  Effect.gen(function* () {
+    const calls: Array<string> = [];
+    const symlinked = yield* VideoStudio.placeLocalMedia({
+      clone: () =>
+        Effect.sync(() => {
+          calls.push("clone");
+        }).pipe(Effect.andThen(Effect.fail("EXDEV"))),
+      hardlink: () =>
+        Effect.sync(() => {
+          calls.push("hardlink");
+        }).pipe(Effect.andThen(Effect.fail("EXDEV"))),
+      symlink: () =>
+        Effect.sync(() => {
+          calls.push("symlink");
+        }),
+    });
+    expect(symlinked).toBe("symlink");
+    expect(calls).toEqual(["clone", "hardlink", "symlink"]);
+  }),
+);
+
+it.effect("VideoMedia lists dangling symlinks without failing and prunes orphaned caches", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-video-links-" });
+    const outside = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-video-missing-" });
+    const liveSource = `${outside}/live.mov`;
+    const goneSource = `${outside}/gone.mov`;
+    yield* fileSystem.writeFileString(liveSource, "live-bytes");
+    yield* fileSystem.writeFileString(goneSource, "gone-bytes");
+    yield* fileSystem.makeDirectory(`${root}/media/b-roll`, { recursive: true });
+    yield* fileSystem.symlink(liveSource, `${root}/media/b-roll/live.mov`);
+    yield* fileSystem.symlink(goneSource, `${root}/media/b-roll/gone.mov`);
+
+    const audioArgs: Array<ReadonlyArray<string>> = [];
+    const proxyArgs: Array<ReadonlyArray<string>> = [];
+    const fakeFfmpeg = Layer.succeed(Ffmpeg.Ffmpeg, {
+      probe: () => Effect.succeed(probe),
+      normalizeLoudness: ({ target, outputArgs }) =>
+        Effect.gen(function* () {
+          audioArgs.push(outputArgs);
+          yield* fileSystem.writeFileString(target, "m4a").pipe(Effect.orDie);
+        }),
+      run: (args) =>
+        Effect.gen(function* () {
+          const target = args.at(-1) ?? "";
+          if (target.endsWith(".mp4")) proxyArgs.push(args);
+          yield* fileSystem.writeFileString(target, "ok").pipe(Effect.orDie);
+          return "";
+        }),
+    });
+    const fakeTranscriber = Layer.succeed(VideoTranscriber.VideoTranscriber, {
+      transcribe: () => Effect.succeed({ language: null, words: [], pauses: [] }),
+    });
+    const mediaLayer = VideoMedia.layer.pipe(
+      Layer.provide(Layer.mergeAll(fakeFfmpeg, fakeTranscriber)),
+      Layer.provide(Layer.succeed(HostProcess.Platform, "linux")),
+    );
+
+    const media = yield* VideoMedia.VideoMedia.pipe(Effect.provide(mediaLayer));
+    const live = yield* media.ingest(root, "media/b-roll/live.mov");
+    const gone = yield* media.ingest(root, "media/b-roll/gone.mov");
+
+    expect(live.audioFile.endsWith("audio-master.m4a")).toBe(true);
+    expect(audioArgs[0]).toContain("aac");
+    expect(proxyArgs[0]).toContain("28");
+
+    yield* fileSystem.remove(goneSource);
+    const listed = yield* media.list(root);
+    expect(listed).toEqual([
+      expect.objectContaining({
+        mediaKey: "media/b-roll/gone.mov",
+        linked: true,
+        missingSource: goneSource,
+        isPrepared: false,
+      }),
+      expect.objectContaining({
+        mediaKey: "media/b-roll/live.mov",
+        linked: true,
+        missingSource: null,
+        isPrepared: true,
+      }),
+    ]);
+
+    yield* media.pruneCache(root);
+    expect(yield* fileSystem.exists(gone.previewFile)).toBe(true);
+
+    yield* fileSystem.rename(`${root}/media/b-roll/live.mov`, `${root}/media/b-roll/renamed.mov`);
+    yield* media.moveIndex(root, "media/b-roll/live.mov", "media/b-roll/renamed.mov");
+    const renamed = yield* media.find(root, "media/b-roll/renamed.mov");
+    expect(Option.isSome(renamed)).toBe(true);
+
+    yield* fileSystem.remove(`${root}/media/b-roll/gone.mov`);
+    yield* media.pruneCache(root);
+    expect(yield* fileSystem.exists(gone.previewFile)).toBe(false);
+    expect(yield* fileSystem.exists(live.previewFile)).toBe(true);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

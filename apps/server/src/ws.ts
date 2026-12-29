@@ -4108,8 +4108,22 @@ const layerWsRpc = (
             videoStudio.ingest(cwd, mediaKey).pipe(Effect.asVoid),
           [WS_METHODS.videoMoveMedia]: ({ cwd, mediaKey, folder, name }) =>
             videoStudio.moveMedia(cwd, mediaKey, folder, name),
-          [WS_METHODS.videoImport]: (input) =>
-            videoStudio.ensureLayout(input.cwd).pipe(Effect.andThen(issueVideoImportUrl(input))),
+          [WS_METHODS.videoImport]: Effect.fn("ws.videoImport")(function* (input) {
+            yield* videoStudio.ensureLayout(input.cwd);
+            if (input.sourcePath !== undefined) {
+              const imported = yield* videoStudio.importLocal({
+                root: input.cwd,
+                folder: input.folder,
+                name: input.name,
+                sizeBytes: input.sizeBytes,
+                sourcePath: input.sourcePath,
+              });
+              if (Option.isSome(imported)) {
+                return { uploadUrl: null, fileName: imported.value };
+              }
+            }
+            return yield* issueVideoImportUrl(input);
+          }),
           [WS_METHODS.videoAddMark]: ({ cwd, videoId, mark }) =>
             videoStudio
               .addMark({ root: cwd, videoId }, mark)

@@ -1,3 +1,7 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- FileSystem.copyFile does not expose COPYFILE_FICLONE_FORCE.
+import * as NodeFS from "node:fs";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- FileSystem.copyFile does not expose COPYFILE_FICLONE_FORCE.
+import * as NodeFSP from "node:fs/promises";
 import {
   CompositionTimeline,
   type SoundEffect,
@@ -109,6 +113,13 @@ export class VideoStudio extends Context.Service<
       root: string,
       attachment: { readonly file: string; readonly name: string; readonly mimeType: string },
     ) => Effect.Effect<void, VideoError>;
+    readonly importLocal: (input: {
+      readonly root: string;
+      readonly folder: VideoMediaFolder;
+      readonly name: string;
+      readonly sizeBytes: number;
+      readonly sourcePath: string;
+    }) => Effect.Effect<Option.Option<string>, VideoError>;
     readonly moveMedia: (
       root: string,
       mediaKey: string,
@@ -166,6 +177,30 @@ export class VideoStudio extends Context.Service<
     readonly sfxFile: (sound: SoundEffect) => Effect.Effect<string, VideoError>;
   }
 >()("t3/video/VideoStudio") {}
+
+export type LocalMediaPlacement = "clone" | "hardlink" | "symlink";
+
+export const placeLocalMedia = <E1, E2, E3>(strategies: {
+  readonly clone: () => Effect.Effect<void, E1>;
+  readonly hardlink: () => Effect.Effect<void, E2>;
+  readonly symlink: () => Effect.Effect<void, E3>;
+}): Effect.Effect<LocalMediaPlacement, E3> =>
+  strategies.clone().pipe(
+    Effect.as("clone" as const),
+    Effect.catch(() => strategies.hardlink().pipe(Effect.as("hardlink" as const))),
+    Effect.catch(() => strategies.symlink().pipe(Effect.as("symlink" as const))),
+  );
+
+const cloneFile = (source: string, target: string) =>
+  Effect.tryPromise({
+    try: () => NodeFSP.copyFile(source, target, NodeFS.constants.COPYFILE_FICLONE_FORCE),
+    catch: (cause) =>
+      new VideoError({
+        code: "failed",
+        message: "The media file could not be cloned.",
+        cause,
+      }),
+  });
 
 const joinOrStart = <A, E, R>(
   running: FiberMap.FiberMap<string, A, E>,
@@ -319,12 +354,18 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  /** Footage gets ready by itself, however it came into the folder. */
   const preparedMedia = Effect.fnUntraced(function* (root: string) {
     const listed = yield* videoMedia.list(root);
     return yield* Effect.forEach(
       listed,
-      Effect.fnUntraced(function* ({ isPrepared, ...file }) {
+      Effect.fnUntraced(function* ({ isPrepared, missingSource, ...file }) {
+        if (missingSource !== null) {
+          return {
+            ...file,
+            status: "failed",
+            problem: `Original file is missing: ${missingSource}`,
+          } satisfies VideoMediaFile;
+        }
         if (isPrepared) return { ...file, status: "ready", problem: null } satisfies VideoMediaFile;
         const problem = ingestProblems.get(jobKey(root, file.mediaKey));
         if (problem?.sizeBytes === file.sizeBytes) {
@@ -416,12 +457,52 @@ const make = Effect.gen(function* () {
       const existing = yield* fileSystem.stat(wanted).pipe(Effect.option);
       if (Option.exists(existing, (info) => info.size === size)) return;
       const target = yield* unusedFile(directory, path.basename(name)).pipe(provideFiles);
-      yield* fileSystem
-        .link(file, target)
-        .pipe(Effect.catchTags({ PlatformError: () => fileSystem.copyFile(file, target) }));
+      yield* cloneFile(file, target).pipe(
+        Effect.catch(() => fileSystem.link(file, target)),
+        Effect.catchTags({ PlatformError: () => fileSystem.copyFile(file, target) }),
+      );
       yield* changed(root);
     },
     Effect.catchTags({ PlatformError: unwritable }),
+  );
+
+  const importLocal: VideoStudio["Service"]["importLocal"] = Effect.fn("VideoStudio.importLocal")(
+    function* ({ root, folder, name, sizeBytes, sourcePath }) {
+      if (!path.isAbsolute(sourcePath) || !VideoMedia.MEDIA_EXTENSION.test(sourcePath)) {
+        return Option.none<string>();
+      }
+      const sourceInfo = yield* fileSystem.stat(sourcePath).pipe(Effect.option);
+      if (
+        Option.isNone(sourceInfo) ||
+        sourceInfo.value.type !== "File" ||
+        Number(sourceInfo.value.size) !== sizeBytes
+      ) {
+        return Option.none<string>();
+      }
+      yield* ensureLayout(root);
+      const directory = path.join(root, "media", folder);
+      const sourceReal = yield* fileSystem
+        .realPath(sourcePath)
+        .pipe(Effect.orElseSucceed(() => path.resolve(sourcePath)));
+      const dirReal = yield* fileSystem
+        .realPath(directory)
+        .pipe(Effect.orElseSucceed(() => path.resolve(directory)));
+      if (path.dirname(sourceReal) === dirReal) {
+        yield* changed(root);
+        return Option.some(path.basename(sourceReal));
+      }
+      const target = yield* unusedFile(directory, path.basename(name)).pipe(provideFiles);
+      const placed = yield* placeLocalMedia({
+        clone: () => cloneFile(sourceReal, target),
+        hardlink: () => fileSystem.link(sourceReal, target),
+        symlink: () => fileSystem.symlink(sourceReal, target),
+      }).pipe(Effect.option);
+      if (Option.isNone(placed)) return Option.none<string>();
+      yield* changed(root);
+      return Option.some(path.basename(target));
+    },
+    Effect.catchTags({ PlatformError: unwritable }),
+    oneWrite.withPermits(1),
   );
 
   const mediaKeys = ({ segments, cutaways = [], music }: VideoTimelineSpec) =>
@@ -462,14 +543,29 @@ const make = Effect.gen(function* () {
       }
       const directory = folder === null ? studio(root, "trash") : path.join(root, "media", folder);
       yield* ensureLayout(root);
-      yield* fileSystem.makeDirectory(directory, { recursive: true });
       yield* FiberMap.remove(ingests, jobKey(root, mediaKey));
+      const sourceFile = path.join(root, mediaKey);
+      if (folder === null) {
+        const linkTarget = yield* fileSystem.readLink(sourceFile).pipe(Effect.option);
+        if (Option.isSome(linkTarget)) {
+          yield* fileSystem.remove(sourceFile, { force: true });
+        } else {
+          yield* fileSystem.makeDirectory(directory, { recursive: true });
+          const destination = yield* unusedFile(directory, targetName).pipe(provideFiles);
+          yield* fileSystem.rename(sourceFile, destination);
+        }
+        yield* videoMedia.pruneCache(root);
+        yield* changed(root);
+        return;
+      }
+      yield* fileSystem.makeDirectory(directory, { recursive: true });
       const sameFolderCaseRename =
         folder === currentFolder && targetName.toLowerCase() === currentName.toLowerCase();
       const destination = sameFolderCaseRename
         ? path.join(directory, targetName)
         : yield* unusedFile(directory, targetName).pipe(provideFiles);
-      yield* fileSystem.rename(path.join(root, mediaKey), destination);
+      yield* fileSystem.rename(sourceFile, destination);
+      yield* videoMedia.moveIndex(root, mediaKey, `media/${folder}/${path.basename(destination)}`);
       yield* changed(root);
     },
     Effect.catchTags({ PlatformError: unwritable }),
@@ -479,14 +575,26 @@ const make = Effect.gen(function* () {
   const ingest: VideoStudio["Service"]["ingest"] = Effect.fn("VideoStudio.ingest")(
     function* (root, mediaKey) {
       ingestProblems.delete(jobKey(root, mediaKey));
-      const info = yield* fileSystem
-        .stat(path.join(root, mediaKey))
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new VideoError({ code: "not_found", message: `${mediaKey} does not exist.`, cause }),
-          ),
-        );
+      const fullPath = path.join(root, mediaKey);
+      const info = yield* fileSystem.stat(fullPath).pipe(
+        Effect.catchTags({
+          PlatformError: (cause) =>
+            fileSystem.readLink(fullPath).pipe(
+              Effect.option,
+              Effect.flatMap((linkTarget) =>
+                Effect.fail(
+                  new VideoError({
+                    code: "not_found",
+                    message: Option.isSome(linkTarget)
+                      ? `Original file is missing: ${linkTarget.value}`
+                      : `${mediaKey} does not exist.`,
+                    cause,
+                  }),
+                ),
+              ),
+            ),
+        }),
+      );
       const fiber = yield* startIngest(root, mediaKey, Number(info.size));
       return yield* Fiber.join(fiber);
     },
@@ -919,6 +1027,7 @@ const make = Effect.gen(function* () {
     ensureLayout,
     mediaAdded: changed,
     adopt,
+    importLocal,
     moveMedia,
     ingest,
     media,

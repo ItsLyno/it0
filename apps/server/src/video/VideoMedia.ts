@@ -25,12 +25,14 @@ import * as Ffmpeg from "./Ffmpeg.ts";
 import {
   SPEECH_AUDIO_VERSION,
   analyzeSpeechAudio,
+  computeEnergyEnvelope,
   readWavEnergyEnvelope,
   refineWordsToAudio,
 } from "./speechAudio.ts";
 import * as VideoTranscriber from "./VideoTranscriber.ts";
 
-const MEDIA_EXTENSION = /\.(?:mp4|mov|m4v|mkv|webm|avi|mp3|wav|m4a|aac|flac|ogg|png|jpe?g|webp)$/iu;
+export const MEDIA_EXTENSION =
+  /\.(?:mp4|mov|m4v|mkv|webm|avi|mp3|wav|m4a|aac|flac|ogg|png|jpe?g|webp)$/iu;
 const SPEECH_FOLDERS = new Set(["main", "copy-this"]);
 const VOICE_CHAIN = [
   "highpass=f=80",
@@ -42,13 +44,17 @@ const FILMSTRIP_MAX_FRAMES = 300;
 const FILMSTRIP_MIN_INTERVAL_MS = 500;
 const FILMSTRIP_TILE = { width: 90, height: 160 };
 const CLIP_FADE_SECONDS = 0.015;
+const AUDIO_MASTER_FILE = "audio-master.m4a";
+const LEGACY_AUDIO_MASTER_FILE = "audio-master.wav";
+const CACHE_HASH_DIR = /^[0-9a-f]{64}$/u;
+const ENVELOPE_SAMPLE_RATE = 16_000;
 const SOFTWARE_PREVIEW = {
   decoder: [],
-  encoder: Ffmpeg.flags("-c:v libx264 -preset ultrafast -crf 23"),
+  encoder: Ffmpeg.flags("-c:v libx264 -preset veryfast -crf 28"),
 };
 const MAC_PREVIEW = {
   decoder: Ffmpeg.MAC_DECODER,
-  encoder: Ffmpeg.flags("-c:v h264_videotoolbox -q:v 60"),
+  encoder: Ffmpeg.flags("-c:v h264_videotoolbox -q:v 45"),
 };
 
 const Manifest = Schema.Struct({ probe: VideoProbe, filmstrip: Schema.NullOr(VideoFilmstrip) });
@@ -75,8 +81,8 @@ export type IngestedMedia = typeof Manifest.Type & {
 };
 
 export type ListedMedia = Omit<VideoMediaFile, "status" | "problem"> & {
-  /** Nothing is left to do for it, the transcript included. */
   readonly isPrepared: boolean;
+  readonly missingSource: string | null;
 };
 
 const needsTranscript = ({ mediaKey, probe, transcript }: IngestedMedia) =>
@@ -119,6 +125,12 @@ export class VideoMedia extends Context.Service<
       readonly fadeOut?: boolean;
       readonly target: string;
     }) => Effect.Effect<void, VideoError>;
+    readonly moveIndex: (
+      root: string,
+      fromKey: string,
+      toKey: string,
+    ) => Effect.Effect<void, VideoError>;
+    readonly pruneCache: (root: string) => Effect.Effect<void, VideoError>;
   }
 >()("t3/video/VideoMedia") {}
 
@@ -157,6 +169,14 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const resolveAudioFile = Effect.fnUntraced(function* (directory: string) {
+    const primary = path.join(directory, AUDIO_MASTER_FILE);
+    if (yield* fileSystem.exists(primary).pipe(Effect.orElseSucceed(() => false))) return primary;
+    const legacy = path.join(directory, LEGACY_AUDIO_MASTER_FILE);
+    if (yield* fileSystem.exists(legacy).pipe(Effect.orElseSucceed(() => false))) return legacy;
+    return primary;
+  });
+
   const load = Effect.fnUntraced(function* (root: string, mediaKey: string, sha: string) {
     const directory = path.join(cacheRoot(root), sha);
     const manifest = yield* readJson(path.join(directory, "probe.json"), ManifestFile);
@@ -170,7 +190,7 @@ const make = Effect.gen(function* () {
       previewFile:
         manifest.value.probe.kind === "video" ? path.join(directory, "proxy-720p.mp4") : file,
       filmstripFile: path.join(directory, "filmstrip.jpg"),
-      audioFile: path.join(directory, "audio-master.wav"),
+      audioFile: yield* resolveAudioFile(directory),
       transcript: Option.getOrNull(transcript),
     });
   });
@@ -188,7 +208,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const list: VideoMedia["Service"]["list"] = Effect.fn("VideoMedia.list")(function* (root) {
+  const scanMediaEntries = Effect.fnUntraced(function* (root: string) {
     const folders = yield* Effect.forEach(VIDEO_MEDIA_FOLDERS, (folder) =>
       fileSystem.readDirectory(path.join(root, "media", folder), { recursive: true }).pipe(
         Effect.orElseSucceed(() => []),
@@ -199,20 +219,42 @@ const make = Effect.gen(function* () {
         ),
       ),
     );
-    return yield* Effect.forEach(
-      folders.flat().toSorted((a, b) => a.mediaKey.localeCompare(b.mediaKey)),
+    return folders.flat().toSorted((a, b) => a.mediaKey.localeCompare(b.mediaKey));
+  });
+
+  const list: VideoMedia["Service"]["list"] = Effect.fn("VideoMedia.list")(function* (root) {
+    const entries = yield* scanMediaEntries(root);
+    const items = yield* Effect.forEach(
+      entries,
       Effect.fnUntraced(function* ({ folder, mediaKey }) {
-        const { size } = yield* stamp(root, mediaKey);
+        const fullPath = path.join(root, mediaKey);
+        const linkTarget = yield* fileSystem.readLink(fullPath).pipe(Effect.option);
+        const current = yield* stamp(root, mediaKey).pipe(Effect.option);
+        if (Option.isNone(current)) {
+          if (Option.isNone(linkTarget)) return Option.none<ListedMedia>();
+          return Option.some<ListedMedia>({
+            mediaKey,
+            folder,
+            sizeBytes: 0,
+            isPrepared: false,
+            probe: null,
+            linked: true,
+            missingSource: linkTarget.value,
+          });
+        }
         const known = yield* find(root, mediaKey);
-        return {
+        return Option.some<ListedMedia>({
           mediaKey,
           folder,
-          sizeBytes: Number(size),
+          sizeBytes: Number(current.value.size),
           isPrepared: Option.exists(known, (media) => !needsTranscript(media)),
           probe: Option.match(known, { onNone: () => null, onSome: ({ probe }) => probe }),
-        };
+          ...(Option.isSome(linkTarget) ? { linked: true } : {}),
+          missingSource: null,
+        });
       }),
     );
+    return items.flatMap((entry) => (Option.isSome(entry) ? [entry.value] : []));
   });
 
   const digest = Effect.fn("VideoMedia.digest")(function* (file: string) {
@@ -244,14 +286,14 @@ const make = Effect.gen(function* () {
     yield* fileSystem.makeDirectory(directory, { recursive: true });
     const source = path.join(root, mediaKey);
     const probe = yield* ffmpeg.probe(source);
-    const audioFile = path.join(directory, "audio-master.wav");
+    const audioFile = yield* resolveAudioFile(directory);
     if (probe.hasAudio) {
       yield* stageArtifact(audioFile, (partial) =>
         ffmpeg.normalizeLoudness({
           source,
           target: partial,
           filters: VOICE_CHAIN,
-          outputArgs: ["-vn", "-ar", "48000", "-c:a", "pcm_s16le"],
+          outputArgs: Ffmpeg.flags("-vn -ar 48000 -c:a aac -b:a 192k -movflags +faststart"),
         }),
       );
     }
@@ -272,7 +314,7 @@ const make = Effect.gen(function* () {
               "-vf fps=30,scale='if(gt(iw,ih),-2,min(720,iw))':'if(gt(iw,ih),min(720,ih),-2)'",
             ),
             ...encoder,
-            ...Ffmpeg.flags("-g 15 -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart"),
+            ...Ffmpeg.flags("-g 15 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart"),
             partial,
           ])
           .pipe(Effect.asVoid);
@@ -323,18 +365,44 @@ const make = Effect.gen(function* () {
     yield* fileSystem.rename(partial, target);
   });
 
+  const readAudioEnergyEnvelope = Effect.fnUntraced(
+    function* (audioFile: string) {
+      const hasAudioFile = yield* fileSystem
+        .exists(audioFile)
+        .pipe(Effect.orElseSucceed(() => false));
+      if (!hasAudioFile) return null;
+      if (audioFile.endsWith(".wav")) {
+        return readWavEnergyEnvelope(yield* fileSystem.readFile(audioFile));
+      }
+      const tempDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-video-envelope-" });
+      const pcmFile = path.join(tempDir, "audio.f32");
+      yield* ffmpeg.run([
+        "-i",
+        audioFile,
+        ...Ffmpeg.flags("-vn -ac 1 -ar"),
+        String(ENVELOPE_SAMPLE_RATE),
+        ...Ffmpeg.flags("-f f32le"),
+        pcmFile,
+      ]);
+      const pcmBytes = yield* fileSystem.readFile(pcmFile);
+      if (pcmBytes.byteLength < 4) return null;
+      const aligned = new Uint8Array(pcmBytes).buffer;
+      return computeEnergyEnvelope(
+        new Float32Array(aligned, 0, Math.floor(pcmBytes.byteLength / 4)),
+        ENVELOPE_SAMPLE_RATE,
+      );
+    },
+    Effect.scoped,
+    Effect.orElseSucceed(() => null),
+  );
+
   const ensureTranscript = Effect.fn("VideoMedia.ensureTranscript")(function* (
     media: IngestedMedia,
     directory: string,
   ) {
     if (!needsTranscript(media)) return media;
     if (media.transcript !== null) {
-      const hasAudioFile = yield* fileSystem
-        .exists(media.audioFile)
-        .pipe(Effect.orElseSucceed(() => false));
-      const envelope = hasAudioFile
-        ? readWavEnergyEnvelope(yield* fileSystem.readFile(media.audioFile))
-        : null;
+      const envelope = yield* readAudioEnergyEnvelope(media.audioFile);
       const transcript: VideoTranscript =
         envelope === null
           ? { ...media.transcript, refined: true, refinedVersion: SPEECH_AUDIO_VERSION }
@@ -373,13 +441,10 @@ const make = Effect.gen(function* () {
         yield* buildCache(root, mediaKey, directory);
       }
       if (Option.isNone(known)) {
-        yield* fileSystem.writeFileString(
-          indexFile(root),
-          yield* encodeHashIndex({
-            ...index,
-            [mediaKey]: { ...current, sha },
-          }).pipe(Effect.orDie),
-        );
+        yield* writeIndex(root, {
+          ...index,
+          [mediaKey]: { ...current, sha },
+        });
       }
       const media = Option.isSome(cached) ? cached : yield* load(root, mediaKey, sha);
       if (Option.isNone(media)) {
@@ -460,7 +525,67 @@ const make = Effect.gen(function* () {
     ]);
   });
 
-  return VideoMedia.of({ list, find, ingest, extractFrame, cutClip });
+  const writeIndex = Effect.fnUntraced(function* (root: string, entries: typeof HashIndex.Type) {
+    yield* fileSystem.makeDirectory(cacheRoot(root), { recursive: true });
+    const target = indexFile(root);
+    const partial = `${target}.part`;
+    yield* fileSystem.writeFileString(partial, yield* encodeHashIndex(entries).pipe(Effect.orDie));
+    yield* fileSystem.rename(partial, target);
+  });
+
+  const moveIndex: VideoMedia["Service"]["moveIndex"] = Effect.fn("VideoMedia.moveIndex")(
+    function* (root, fromKey, toKey) {
+      if (fromKey === toKey) return;
+      const index = yield* readIndex(root);
+      const entry = index[fromKey];
+      if (!entry) return;
+      const { [fromKey]: _, ...rest } = index;
+      const current = yield* stamp(root, toKey).pipe(Effect.option);
+      const nextEntry = Option.isSome(current) ? { ...current.value, sha: entry.sha } : entry;
+      yield* writeIndex(root, { ...rest, [toKey]: nextEntry });
+    },
+    Effect.catchTags({
+      PlatformError: (cause) =>
+        Effect.fail(failed("The project folder could not be read or written.")(cause)),
+    }),
+    oneAtATime.withPermits(1),
+  );
+
+  const pruneCache: VideoMedia["Service"]["pruneCache"] = Effect.fn("VideoMedia.pruneCache")(
+    function* (root) {
+      const entries = yield* scanMediaEntries(root);
+      const activeKeys = new Set(entries.map(({ mediaKey }) => mediaKey));
+      const index = yield* readIndex(root);
+      const keptIndex: Record<string, (typeof HashIndex.Type)[string]> = {};
+      const activeShas = new Set<string>();
+      let indexChanged = false;
+      for (const [key, value] of Object.entries(index)) {
+        if (activeKeys.has(key)) {
+          keptIndex[key] = value;
+          activeShas.add(value.sha);
+        } else {
+          indexChanged = true;
+        }
+      }
+      if (indexChanged) {
+        yield* writeIndex(root, keptIndex);
+      }
+      const cacheDir = cacheRoot(root);
+      const names = yield* fileSystem.readDirectory(cacheDir).pipe(Effect.orElseSucceed(() => []));
+      yield* Effect.forEach(
+        names.filter((name) => CACHE_HASH_DIR.test(name) && !activeShas.has(name)),
+        (sha) => fileSystem.remove(path.join(cacheDir, sha), { recursive: true, force: true }),
+        { discard: true },
+      );
+    },
+    Effect.catchTags({
+      PlatformError: (cause) =>
+        Effect.fail(failed("The project folder could not be read or written.")(cause)),
+    }),
+    oneAtATime.withPermits(1),
+  );
+
+  return VideoMedia.of({ list, find, ingest, extractFrame, cutClip, moveIndex, pruneCache });
 });
 
 export const layer = Layer.effect(VideoMedia, make);

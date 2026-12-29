@@ -160,9 +160,14 @@ export const issueVideoImportUrl = Effect.fn("video.issueImportUrl")(function* (
 ) {
   const signer = yield* AssetSigner.AssetSigner;
   const expiresAt = (yield* Clock.currentTimeMillis) + IMPORT_URL_TTL_MS;
-  const claims = yield* encodeClaims({ kind: "video-import", ...input, expiresAt }).pipe(
-    Effect.orDie,
-  );
+  const claims = yield* encodeClaims({
+    kind: "video-import",
+    cwd: input.cwd,
+    folder: input.folder,
+    name: input.name,
+    sizeBytes: input.sizeBytes,
+    expiresAt,
+  }).pipe(Effect.orDie);
   const payload = base64UrlEncode(claims);
   const signature = yield* signer
     .sign(payload)
