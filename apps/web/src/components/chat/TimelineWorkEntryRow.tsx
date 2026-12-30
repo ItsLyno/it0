@@ -95,12 +95,7 @@ import {
   thoughtPreviewDirection,
   thoughtPreviewMarkdown,
 } from "./TimelineWorkEntryRow.logic";
-import {
-  classifyWorkEntryBadge,
-  formatElapsedActionTime,
-  workEntryAllowsExpand,
-  WORK_ENTRY_BADGE_PILL_CLASSES,
-} from "./workTurnCard.logic";
+import { formatElapsedActionTime, workEntryAllowsExpand } from "./workTurnCard.logic";
 import { inspectorHasDetail, inspectorRepeatsLabel } from "./V2ItemInspector.logic";
 
 const NO_TARGET = Atom.make(null);
@@ -748,11 +743,24 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     : undefined;
 
   const groupStartedAt = groupView?.groupStartedAt;
-  const cardBadge = groupStartedAt !== undefined ? classifyWorkEntryBadge(workEntry) : null;
   const cardElapsedTime =
     groupStartedAt !== undefined
       ? formatElapsedActionTime(workEntry.createdAt, groupStartedAt)
       : null;
+  const rowIcon = (
+    <span
+      className={iconWrapperClass}
+      role={showFailedIndicator ? "img" : undefined}
+      aria-label={showFailedIndicator ? gt`Tool call failed` : undefined}
+    >
+      <ToolActivityIconView
+        icon={entryToolIcon}
+        fallbackName={entryIconName}
+        className="block size-4 shrink-0 stroke-2"
+        muted
+      />
+    </span>
+  );
 
   return (
     <WorkLogRow
@@ -781,40 +789,16 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       toggle={rowToggleProps}
       wrapLabel={wrapLabel}
       leading={
-        cardBadge !== null && cardElapsedTime !== null ? (
+        cardElapsedTime !== null ? (
           <span className="flex shrink-0 items-center gap-2">
             <span className="w-9 shrink-0 font-mono text-xs text-muted-foreground/80 tabular-nums">
               {cardElapsedTime}
             </span>
-            <span
-              className={cn(
-                "inline-flex min-w-11 shrink-0 items-center justify-center rounded px-1.5 py-0.5 font-mono text-3xs font-semibold tracking-wider uppercase",
-                WORK_ENTRY_BADGE_PILL_CLASSES[cardBadge.tone],
-              )}
-              role={showFailedIndicator ? "img" : undefined}
-              aria-label={showFailedIndicator ? gt`Tool call failed` : undefined}
-            >
-              {cardBadge.label}
-            </span>
+            {rowIcon}
           </span>
         ) : undefined
       }
-      icon={
-        cardBadge === null ? (
-          <span
-            className={iconWrapperClass}
-            role={showFailedIndicator ? "img" : undefined}
-            aria-label={showFailedIndicator ? gt`Tool call failed` : undefined}
-          >
-            <ToolActivityIconView
-              icon={entryToolIcon}
-              fallbackName={entryIconName}
-              className="block size-4 shrink-0 stroke-2"
-              muted
-            />
-          </span>
-        ) : undefined
-      }
+      icon={cardElapsedTime === null ? rowIcon : undefined}
       label={
         <div className="min-w-0 flex-1 overflow-hidden">
           <p className="flex min-w-0 w-full items-baseline gap-1.5 text-sm leading-relaxed">
@@ -897,7 +881,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       }
       trailing={
         <>
-          {cardBadge === null && item?.type !== "system_notice" ? (
+          {cardElapsedTime === null && item?.type !== "system_notice" ? (
             <TimelineRowTimestamp
               createdAt={workEntry.createdAt}
               timestampFormat={timestampFormat}

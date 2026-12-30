@@ -61,7 +61,7 @@ import {
   SimpleWorkEntryRow,
 } from "./TimelineWorkEntryRow";
 import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
-import { classifyWorkEntryBadge, WORK_ENTRY_SEGMENT_CLASSES } from "./workTurnCard.logic";
+import { classifyWorkEntryTone, WORK_ENTRY_SEGMENT_CLASSES } from "./workTurnCard.logic";
 import { useMcpServerIcon } from "./McpServerIconsContext";
 
 export const WorkGroupSection = memo(function WorkGroupSection({
@@ -690,13 +690,13 @@ function WorkTurnSegmentedBar({ entries }: { entries: ReadonlyArray<TimelineWork
   return (
     <div className="mt-2.5 flex w-full items-center gap-1" aria-hidden="true">
       {entries.map((entry) => {
-        const badge = classifyWorkEntryBadge(entry);
+        const tone = classifyWorkEntryTone(entry);
         return (
           <span
             key={entry.id}
             className={cn(
               "h-1 max-w-8 min-w-0.5 flex-1 rounded-full transition-colors",
-              WORK_ENTRY_SEGMENT_CLASSES[badge.tone],
+              WORK_ENTRY_SEGMENT_CLASSES[tone],
             )}
           />
         );

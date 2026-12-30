@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { WorkLogPresentationEntry } from "@t3tools/client-runtime/work-log/presentation";
 import {
-  classifyWorkEntryBadge,
+  classifyWorkEntryTone,
   formatElapsedActionTime,
   workEntryAllowsExpand,
 } from "./workTurnCard.logic";
@@ -83,8 +83,8 @@ describe("workEntryAllowsExpand", () => {
   });
 });
 
-describe("classifyWorkEntryBadge", () => {
-  it("maps read and search entries to LOOK", () => {
+describe("classifyWorkEntryTone", () => {
+  it("maps read and search entries to look", () => {
     const readEntry = makeEntry({
       itemType: "dynamic_tool",
       requestKind: "file-read",
@@ -92,39 +92,38 @@ describe("classifyWorkEntryBadge", () => {
     const searchEntry = makeEntry({
       itemType: "file_search",
     });
-    expect(classifyWorkEntryBadge(readEntry)).toEqual({ label: "LOOK", tone: "look" });
-    expect(classifyWorkEntryBadge(searchEntry)).toEqual({ label: "LOOK", tone: "look" });
+    expect(classifyWorkEntryTone(readEntry)).toBe("look");
+    expect(classifyWorkEntryTone(searchEntry)).toBe("look");
   });
 
-  it("maps file changes to EDIT and commands to RUN", () => {
+  it("maps file changes to edit and commands to run", () => {
     expect(
-      classifyWorkEntryBadge(makeEntry({ itemType: "file_change", changedFiles: ["a.ts"] })),
-    ).toEqual({ label: "EDIT", tone: "edit" });
-    expect(
-      classifyWorkEntryBadge(makeEntry({ itemType: "command_execution", command: "ls" })),
-    ).toEqual({ label: "RUN", tone: "run" });
+      classifyWorkEntryTone(makeEntry({ itemType: "file_change", changedFiles: ["a.ts"] })),
+    ).toBe("edit");
+    expect(classifyWorkEntryTone(makeEntry({ itemType: "command_execution", command: "ls" }))).toBe(
+      "run",
+    );
   });
 
-  it("maps MCP tool calls to MCP and marks failed calls with error tone", () => {
+  it("maps MCP tool calls to mcp and failed calls to error", () => {
     const mcpEntry = makeEntry({
       itemType: "dynamic_tool",
       toolTitle: "mcp__slack__post_message",
       toolSource: { key: "mcp:slack", name: "Slack", kind: "integration" },
       toolLifecycleStatus: "completed",
     });
-    expect(classifyWorkEntryBadge(mcpEntry)).toEqual({ label: "MCP", tone: "mcp" });
+    expect(classifyWorkEntryTone(mcpEntry)).toBe("mcp");
 
     const failedMcpEntry = makeEntry({
       ...mcpEntry,
       toolLifecycleStatus: "failed",
     });
-    expect(classifyWorkEntryBadge(failedMcpEntry)).toEqual({ label: "MCP", tone: "error" });
+    expect(classifyWorkEntryTone(failedMcpEntry)).toBe("error");
   });
 
-  it("maps reasoning to THINK", () => {
-    expect(classifyWorkEntryBadge(makeEntry({ itemType: "reasoning", tone: "thinking" }))).toEqual({
-      label: "THINK",
-      tone: "think",
-    });
+  it("maps reasoning to think", () => {
+    expect(classifyWorkEntryTone(makeEntry({ itemType: "reasoning", tone: "thinking" }))).toBe(
+      "think",
+    );
   });
 });

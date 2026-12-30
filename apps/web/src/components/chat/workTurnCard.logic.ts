@@ -5,7 +5,7 @@ import {
   type WorkLogPresentationEntry,
 } from "@t3tools/client-runtime/work-log/presentation";
 
-export type WorkEntryBadgeTone =
+export type WorkEntrySegmentTone =
   | "look"
   | "edit"
   | "run"
@@ -16,11 +16,6 @@ export type WorkEntryBadgeTone =
   | "think"
   | "tool"
   | "error";
-
-export interface WorkEntryBadge {
-  readonly label: string;
-  readonly tone: WorkEntryBadgeTone;
-}
 
 export function workEntryAllowsExpand(entry: WorkLogPresentationEntry): boolean {
   if (!workEntryIsMcpToolCall(entry)) return true;
@@ -42,17 +37,15 @@ export function formatElapsedActionTime(entryCreatedAt: string, groupStartedAt: 
   return `${minutes}:${ss}`;
 }
 
-export function classifyWorkEntryBadge(entry: WorkLogPresentationEntry): WorkEntryBadge {
-  const failed = workEntryDisplayIndicatesToolFailure(entry);
-
-  if (entry.itemType === "error") {
-    return { label: "ERR", tone: "error" };
+export function classifyWorkEntryTone(entry: WorkLogPresentationEntry): WorkEntrySegmentTone {
+  if (entry.itemType === "error" || workEntryDisplayIndicatesToolFailure(entry)) {
+    return "error";
   }
   if (entry.itemType === "reasoning") {
-    return { label: "THINK", tone: failed ? "error" : "think" };
+    return "think";
   }
   if (workEntryIsMcpToolCall(entry)) {
-    return { label: "MCP", tone: failed ? "error" : "mcp" };
+    return "mcp";
   }
 
   const action = toolGroupAction(entry);
@@ -60,42 +53,29 @@ export function classifyWorkEntryBadge(entry: WorkLogPresentationEntry): WorkEnt
     case "read":
     case "file-search":
     case "code-search":
-      return { label: "LOOK", tone: failed ? "error" : "look" };
+      return "look";
     case "edit":
-      return { label: "EDIT", tone: failed ? "error" : "edit" };
+      return "edit";
     case "command":
-      return { label: "RUN", tone: failed ? "error" : "run" };
+      return "run";
     case "search":
     case "browser":
     case "device":
-      return { label: "WEB", tone: failed ? "error" : "web" };
+      return "web";
     case "link-pr":
     case "unlink-pr":
     case "list-prs":
     case "watch-pr":
     case "unwatch-pr":
-      return { label: "GIT", tone: failed ? "error" : "git" };
+      return "git";
     case "thread-create":
-      return { label: "AGENT", tone: failed ? "error" : "agent" };
+      return "agent";
     default:
-      return { label: "TOOL", tone: failed ? "error" : "tool" };
+      return "tool";
   }
 }
 
-export const WORK_ENTRY_BADGE_PILL_CLASSES: Record<WorkEntryBadgeTone, string> = {
-  look: "bg-sky-500/15 text-sky-600 dark:text-sky-300",
-  edit: "bg-rose-500/15 text-rose-600 dark:text-rose-400",
-  run: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  mcp: "bg-violet-500/15 text-violet-600 dark:text-violet-300",
-  web: "bg-teal-500/15 text-teal-700 dark:text-teal-300",
-  git: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  agent: "bg-indigo-500/15 text-indigo-600 dark:text-indigo-300",
-  think: "bg-muted text-muted-foreground",
-  tool: "bg-muted text-muted-foreground",
-  error: "bg-destructive/15 text-destructive",
-};
-
-export const WORK_ENTRY_SEGMENT_CLASSES: Record<WorkEntryBadgeTone, string> = {
+export const WORK_ENTRY_SEGMENT_CLASSES: Record<WorkEntrySegmentTone, string> = {
   look: "bg-sky-400",
   edit: "bg-rose-400",
   run: "bg-amber-400",
