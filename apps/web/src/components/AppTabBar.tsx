@@ -60,7 +60,13 @@ interface TabContextMenuState {
   readonly y: number;
 }
 
-export function AppTabBar({ showSidebar }: { readonly showSidebar: boolean }) {
+export function AppTabBar({
+  showSidebar,
+  electron = isElectron,
+}: {
+  readonly showSidebar: boolean;
+  readonly electron?: boolean;
+}) {
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
@@ -234,13 +240,13 @@ export function AppTabBar({ showSidebar }: { readonly showSidebar: boolean }) {
       data-app-tab-bar=""
       className={cn(
         "relative z-40 flex h-11 shrink-0 items-center gap-1.5 border-b border-border/70 bg-sidebar px-2.5 select-none md:border-b-0 md:bg-transparent",
-        isElectron && "drag-region wco:pr-(--workspace-native-controls-inset)",
+        electron && "drag-region wco:pr-(--workspace-native-controls-inset)",
       )}
       style={
-        isElectron ? { paddingLeft: "calc(var(--workspace-controls-left, 12px) + 4px)" } : undefined
+        electron ? { paddingLeft: "calc(var(--workspace-controls-left, 12px) + 4px)" } : undefined
       }
     >
-      <div className="flex min-w-0 flex-1 items-center gap-1 [-webkit-app-region:no-drag]">
+      <div className="flex min-w-0 items-center gap-1">
         {showSidebar ? (
           <SharedTooltipTrigger
             render={
@@ -288,6 +294,7 @@ export function AppTabBar({ showSidebar }: { readonly showSidebar: boolean }) {
         <div
           role="tablist"
           aria-label={gt`Open chats`}
+          data-drag-region-clipped-no-drag={electron && openTabs.length > 0 ? "" : undefined}
           className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {openTabs.map((tabRef) => {
