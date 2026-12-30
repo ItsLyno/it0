@@ -151,6 +151,7 @@ export const WorkGroupViewCtx = createContext<{
   state: WorkGroupViewState;
   viewedImages: ReadonlyArray<WorkGroupViewedImage>;
   onToggleEntry: () => void;
+  groupStartedAt?: string | undefined;
 } | null>(null);
 
 export type TimelineWorkEntry = Extract<
