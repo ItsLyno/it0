@@ -173,7 +173,7 @@ const T3_PROMPT_START = /^<(?:user_request|t3_code(?:_orchestration)?_instructio
 // Instructions-first: Cursor's envelope, and ACP conversations from before the request went first.
 const T3_PROMPT_INSTRUCTIONS_ENVELOPE =
   /^<t3_code(?:_orchestration)?_instructions>[\s\S]*?<\/t3_code(?:_orchestration)?_instructions>\s*<user_request>(?:\r?\n([\s\S]*)\r?\n|([\s\S]*))<\/user_request>(?=\s*$|\s*<runtime_info>)/d;
-const T3_RUNTIME_STARTS = ["it0base", "it0base"].map(
+const T3_RUNTIME_STARTS = ["it0base", "T3 Code"].map(
   (app) => `<runtime_info>In case you're asked: you are running in ${app} through `,
 );
 const FEEDBACK_LINES = Object.values(AGENT_FEEDBACK_INSTRUCTIONS).filter((line) => line !== "");
