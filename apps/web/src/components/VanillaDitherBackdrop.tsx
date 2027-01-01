@@ -212,6 +212,8 @@ export function VanillaDitherBackdrop() {
         ref={canvasRef}
         className="absolute top-0 left-0 opacity-62 dark:opacity-66 [image-rendering:pixelated]"
         style={{
+          position: "absolute",
+          pointerEvents: "none",
           maskImage: `radial-gradient(circle at center, #000 ${DOT_RADIUS_PX}px, transparent ${DOT_RADIUS_PX + 0.35}px)`,
           maskSize: `${CELL_PX}px ${CELL_PX}px`,
           maskRepeat: "repeat",
