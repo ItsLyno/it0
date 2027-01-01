@@ -1197,10 +1197,11 @@ describe("HTML renders in the timeline", () => {
     input: { title: "Chart", height: 420 },
     ...(output === undefined ? {} : { output }),
   });
-  const command = (id: string, second: number): OrchestrationV2TurnItem => ({
+  const mcpCall = (id: string, second: number): OrchestrationV2TurnItem => ({
     ...base(id, second),
-    type: "command_execution",
-    input: "vp test run",
+    type: "dynamic_tool",
+    toolName: "mcp__notes__search",
+    input: { query: "charts" },
   });
   const turn = (render: OrchestrationV2TurnItem) => {
     const items: OrchestrationV2TurnItem[] = [
@@ -1214,9 +1215,9 @@ describe("HTML renders in the timeline", () => {
         creationSource: "server",
         attachments: [],
       },
-      command("before", 1),
+      mcpCall("before", 1),
       render,
-      command("after", 3),
+      mcpCall("after", 3),
       {
         ...base("reply", 4),
         type: "assistant_message",

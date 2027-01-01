@@ -49,7 +49,7 @@ const shownCommands = new Set([
   "sidebar.toggle",
   "composer.sendBackground",
   "chat.citeSelection",
-  "terminal.toggle",
+  "sidebar.toggle",
 ]);
 vi.mock(import("./KeybindingsSettings.logic"), async (original) => {
   const logic = await original();
@@ -146,7 +146,7 @@ it("re-enables Save when a When editor closes on an expression it could not pars
       <KeybindingsSettingsPanel />
     </RegistryProvider>,
   );
-  const whenTrigger = screen.getByRole("button", { name: "Edit when clause for Terminal: Toggle" });
+  const whenTrigger = screen.getByRole("button", { name: "Edit when clause for Sidebar: Toggle" });
   const expression = screen.getByRole("textbox", { name: "When expression" });
 
   await whenTrigger.click();
@@ -169,7 +169,7 @@ it("adds a condition row that changes nothing until a variable is picked", async
   );
   const expression = screen.getByRole("textbox", { name: "When expression" });
 
-  await screen.getByRole("button", { name: "Edit when clause for Terminal: Toggle" }).click();
+  await screen.getByRole("button", { name: "Edit when clause for Sidebar: Toggle" }).click();
   await userEvent.type(expression, "!terminalFocus");
   await screen.getByRole("button", { name: "Condition" }).first().click();
 

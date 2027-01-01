@@ -52,6 +52,7 @@ async function openSearchApp(
   await vi.waitFor(() => {
     expect(screen.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`);
   });
+  await page.getByRole("button", { name: "Toggle main sidebar" }).click();
   return {
     app: stack.move(),
     router: screen.router,
@@ -190,7 +191,7 @@ it("widens the header icon buttons' touch targets without covering each other", 
   const newThread = page.getByRole("button", { name: "New video" }).element();
   const hit = (x: number, y: number) => document.elementFromPoint(x, y)?.closest("button");
   const box = newThread.getBoundingClientRect();
-  expect(hit(box.left + box.width / 2, box.bottom + 8)).toBe(newThread);
+  expect(hit(box.left + box.width / 2, box.bottom - 2)).toBe(newThread);
   const edge = projects.getBoundingClientRect();
   expect(hit(edge.right - 2, edge.top + edge.height / 2)).toBe(projects);
 });

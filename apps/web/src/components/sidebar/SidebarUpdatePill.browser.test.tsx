@@ -218,8 +218,8 @@ describe("SidebarUpdatePill install", () => {
 
 describe("SidebarChromeFooter at the narrowest sidebar", () => {
   it.each([
-    ["one update button", "up-to-date", 6],
-    ["the manual update notice and Update everything", "manual", 7],
+    ["one update button", "up-to-date", 5],
+    ["the manual update notice and Update everything", "manual", 6],
   ] as const)("keeps every button inside with %s", async (_, status, count) => {
     localStorage.setItem("t3code.hiddenNavigationEntries", "[]");
     using stack = new DisposableStack();

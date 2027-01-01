@@ -54,7 +54,7 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       const path = yield* Path.Path;
       const { root, runtimeDir, executable, link, provide } = yield* setup;
 
-      const older = path.join(runtimeDir, "versions/0.0.1/t3");
+      const older = path.join(runtimeDir, "versions/0.0.0/t3");
       yield* fs.makeDirectory(path.dirname(link), { recursive: true });
       yield* fs.symlink(older, link);
       const installed = yield* provide(installCli());
@@ -118,7 +118,7 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
 
       // Only `<version>/t3` is ours, not another program inside a version.
       yield* fs.remove(link);
-      yield* fs.symlink(path.join(runtimeDir, "versions/0.0.1/node"), link);
+      yield* fs.symlink(path.join(runtimeDir, "versions/0.0.0/node"), link);
       const sibling = yield* provide(installCli()).pipe(Effect.flip);
       assert.include(sibling.message, "Another t3 is already at");
       // This home's desktop launcher is replaced, as install.sh does.
@@ -138,7 +138,7 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       yield* fs.symlink(path.join(root, ".t3"), alias);
       yield* fs.writeFileString(
         link,
-        posixLauncherScript(path.join(alias, "runtime/versions/0.0.1/t3")),
+        posixLauncherScript(path.join(alias, "runtime/versions/0.0.0/t3")),
       );
       yield* provide(installCli());
       assert.equal(yield* fs.readFileString(link), posixLauncherScript(executable));
@@ -163,13 +163,13 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       const windows = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         provide(effect.pipe(Effect.provideService(HostProcess.Platform, "win32")));
       const desktopShim =
-        '@echo off\r\nrem Written by T3 Code\r\n"C:\\T3 Code\\T3 Code.exe" "x" %*\r\n';
+        '@echo off\r\nrem Written by it0base\r\n"C:\\it0base\\it0base.exe" "x" %*\r\n';
       yield* fs.writeFileString(shim, desktopShim);
       const foreignShim = yield* windows(installCli()).pipe(Effect.flip);
       assert.include(foreignShim.message, "Another t3 is already at");
       assert.equal(yield* fs.readFileString(shim), desktopShim);
       // A user's wrapper that also runs a managed t3.exe is still theirs.
-      const wrapper = `@echo off\r\nset FOO=1\r\n"${path.join(runtimeDir, "versions/0.0.1/t3.exe")}" %*`;
+      const wrapper = `@echo off\r\nset FOO=1\r\n"${path.join(runtimeDir, "versions/0.0.0/t3.exe")}" %*`;
       yield* fs.writeFileString(shim, wrapper);
       yield* windows(installCli()).pipe(Effect.flip);
       assert.equal(yield* fs.readFileString(shim), wrapper);
@@ -182,20 +182,20 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       yield* fs.remove(shim);
       yield* fs.writeFileString(
         shim,
-        `@echo off\r\n"${path.join(runtimeDir, "versions/0.0.1/t3.exe")}" %*`,
+        `@echo off\r\n"${path.join(runtimeDir, "versions/0.0.0/t3.exe")}" %*`,
       );
       const windowsInstalled = yield* windows(installCli());
       assert.equal(yield* fs.readFileString(shim), `@echo off\r\n"${executable}" %*`);
       // A PowerShell command for this window; the saved PATH is left to the user.
       assert.equal(windowsInstalled.pathCommand, `$env:Path += ';${path.join(root, "bin")}'`);
       // A shim written through a junctioned T3 home is still ours.
-      const olderExe = path.join(runtimeDir, "versions/0.0.1/t3.exe");
+      const olderExe = path.join(runtimeDir, "versions/0.0.0/t3.exe");
       yield* fs.writeFileString(olderExe, "");
       const junction = path.join(root, "junction");
       yield* fs.symlink(path.join(root, ".t3"), junction);
       yield* fs.writeFileString(
         shim,
-        `@echo off\r\n"${path.join(junction, "runtime/versions/0.0.1/t3.exe")}" %*`,
+        `@echo off\r\n"${path.join(junction, "runtime/versions/0.0.0/t3.exe")}" %*`,
       );
       yield* windows(installCli());
       assert.equal(yield* fs.readFileString(shim), `@echo off\r\n"${executable}" %*`);
@@ -268,7 +268,7 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
         const { root, runtimeDir, executable, link, provide } = yield* setup;
         const alias = path.join(root, "alias");
         const binDir = path.dirname(link);
-        const pruned = path.join(alias, "runtime/versions/0.0.1/t3");
+        const pruned = path.join(alias, "runtime/versions/0.0.0/t3");
         const desktop = path.join(alias, "bin/t3");
         const outside = path.join(root, "outside");
         yield* fs.symlink(path.join(root, ".t3"), alias);
@@ -278,8 +278,8 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
         yield* fs.writeFileString(path.join(outside, "t3"), "", { mode: 0o755 });
         yield* fs.writeFileString(path.join(outside, "bin/t3"), "", { mode: 0o755 });
         yield* fs.symlink(path.join(outside, "d0/d1/d2"), path.join(runtimeDir, "versions/evil"));
-        yield* fs.makeDirectory(path.join(runtimeDir, "versions/0.0.1\\tools"));
-        yield* fs.writeFileString(path.join(runtimeDir, "versions/0.0.1\\tools/t3"), "", {
+        yield* fs.makeDirectory(path.join(runtimeDir, "versions/0.0.0\\tools"));
+        yield* fs.writeFileString(path.join(runtimeDir, "versions/0.0.0\\tools/t3"), "", {
           mode: 0o755,
         });
 
@@ -310,15 +310,15 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
 
         const rejected = [
           // `..` after a symlinked directory leaves it in the kernel's walk, not the lexical one.
-          `${alias}/runtime/versions/evil/../0.0.1/t3`,
+          `${alias}/runtime/versions/evil/../0.0.0/t3`,
           `${alias}/runtime/versions/evil/../${VERSION}/t3`,
           `${alias}/runtime/versions/evil/../../../bin/t3`,
-          `${alias}/runtime/versions/missing/../0.0.1/t3`,
+          `${alias}/runtime/versions/missing/../0.0.0/t3`,
           // On POSIX this is one literal filename in binDir, not a path up to the runtime.
-          "..\\.t3\\runtime\\versions\\0.0.1\\t3",
-          "../alias/runtime/versions/0.0.1\\t3",
+          "..\\.t3\\runtime\\versions\\0.0.0\\t3",
+          "../alias/runtime/versions/0.0.0\\t3",
           // A backslash inside the version directory, followed by a real separator.
-          "../alias/runtime/versions/0.0.1\\tools/t3",
+          "../alias/runtime/versions/0.0.0\\tools/t3",
           path.join(outside, "t3"),
         ];
         for (const bad of rejected) {
@@ -421,7 +421,7 @@ it.layer(NodeServices.layer)("t3 install", (it) => {
       assert.equal(asked, 1);
       assert.isFalse(yield* fs.exists(link));
 
-      yield* fs.writeFileString(path.join(runtimeDir, "install-prompt-declined"), "0.0\n");
+      yield* fs.writeFileString(path.join(runtimeDir, "install-prompt-declined"), "0.9\n");
       yield* offer(true);
       assert.equal(asked, 2);
       assert.equal(yield* fs.readFileString(link), posixLauncherScript(executable));

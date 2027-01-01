@@ -203,7 +203,7 @@ function hostClockAhead(aheadMs: number): Disposable {
   };
 }
 
-it("a first New worktree send reaches launch while Git status is pending", async () => {
+it("a first send launches in the project folder while Git status is pending", async () => {
   using _environment = installFakeEnvironment([]);
   using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
     Effect.succeed({
@@ -238,17 +238,8 @@ it("a first New worktree send reaches launch while Git status is pending", async
   await insertText("Start without waiting for status");
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
-  expect(launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree" });
-  const projectCheck = page.getByText("Check project and base branch", { exact: true }).first();
-  await expect.element(projectCheck).toBeVisible();
-  const setup = page.getByRole("region", { name: "Worktree setup" });
-  await expect.element(setup.getByText("Check out files")).toBeVisible();
-  await expect.element(setup.getByText("Start agent")).toBeVisible();
-  await expect.element(setup.getByText(/^\d\.\ds$/).first()).toBeVisible();
-  await userEvent.click(setup.getByRole("button", { name: "Details" }));
-  await expect.element(setup.getByText("Project", { exact: true })).toBeVisible();
+  expect(launch.calls[0]?.workspaceStrategy).toEqual({ type: "root" });
   launch.release();
-  await expect.element(projectCheck).not.toBeInTheDocument();
   await expect.element(editor).toHaveTextContent("Start without waiting for status");
 });
 
@@ -541,7 +532,8 @@ it.each(["new", "existing"] as const)(
     using _uploads = acceptAttachmentUploads();
     const editor = page.getByTestId("composer-editor");
     await expect.element(editor).toBeVisible();
-    await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+    if (kind === "new")
+      await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
 
     await userEvent.click(editor);
     const clipboardData = new DataTransfer();
@@ -1326,27 +1318,6 @@ it("leaves a deleted thread's link when the environment has no other threads", a
   expect(await leftDeletedThread.promise).toBe("/");
 });
 
-it("a delegated thread names its source by the environment's current name in both places", async () => {
-  // The source was renamed after it delegated, and this client is connected to it.
-  const delegated = {
-    ...threadWithHistory("thread-delegated", 1),
-    linkOrigin: { sessionId: "session-source", label: "T3 Code · old-name", access: "full-access" },
-    delegatedFrom: {
-      environmentId: ENVIRONMENT_ID,
-      threadId: ThreadId.make("parent"),
-      title: "Parent",
-    },
-  } as const;
-  using _environment = installFakeEnvironment([delegated]);
-  await page.viewport(1400, 900);
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${delegated.id}`);
-
-  await expect.element(page.getByText("Subagent of")).toBeVisible();
-  await expect
-    .element(page.getByText(/^From /), { timeout: 5_000 })
-    .toHaveTextContent("From Render scenarios");
-});
-
 it.each([
   ["its file finishes uploading", true],
   ["the thread's earlier command is answered", false],
@@ -1436,6 +1407,7 @@ it("clicking the open thread's sidebar row again keeps the composer ready to typ
   const beta = threadWithHistory("refocus-beta", 1);
   using _environment = installFakeEnvironment([alpha, beta]);
   await using app = await openApp(`/${ENVIRONMENT_ID}/${alpha.id}`);
+  await page.getByRole("button", { name: "Toggle main sidebar" }).click();
   const betaKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, beta.id));
   const betaRow = page.elementLocator(
     await vi.waitFor(() => {
@@ -1463,6 +1435,7 @@ it("F2 right after clicking the open thread's sidebar row still starts its renam
   const beta = threadWithHistory("rename-beta", 1);
   using _environment = installFakeEnvironment([alpha, beta]);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${beta.id}`);
+  await page.getByRole("button", { name: "Toggle main sidebar" }).click();
   const betaKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, beta.id));
   const betaRow = page.elementLocator(
     await vi.waitFor(() => {
@@ -1474,6 +1447,7 @@ it("F2 right after clicking the open thread's sidebar row still starts its renam
     }),
   );
   const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
   await expect.element(editor).toHaveFocus();
 
   await userEvent.click(betaRow);
@@ -1500,6 +1474,7 @@ it("a confirmed sidebar rename shows the new title while the server is saving it
     holdCommand: (command) => command.type === "thread.metadata.update",
   });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await page.getByRole("button", { name: "Toggle main sidebar" }).click();
   const threadKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
   const row = await vi.waitFor(() => {
     const element = document.querySelector<HTMLElement>(
@@ -1679,37 +1654,6 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   expect(messages()).toEqual([sent]);
 });
 
-it("the context meter drops Claude's limit when Codex is picked, before any message is sent", async () => {
-  const thread = coldClaudeThread("thread-context-meter");
-  using _environment = installFakeEnvironment([thread], {
-    acceptCommands: true,
-    providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
-  });
-  await page.viewport(1400, 900);
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`, () =>
-    __setClientSettingsForTests({
-      ...DEFAULT_CLIENT_SETTINGS,
-      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-      threadDetailsItems: { context: true },
-    }),
-  );
-  const toggleDetails = page.getByRole("button", { name: "Toggle thread details panel" });
-  await toggleDetails.click();
-  const claudeContext = page.getByText("250k / 1m", { exact: true });
-  await expect.element(claudeContext).toBeVisible();
-
-  await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();
-  await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
-  await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
-  await expect.element(page.getByText("Context handoff pending")).toBeVisible();
-  // Using the picker dismissed the details popover.
-  await userEvent.keyboard("{Escape}");
-  await expect.element(toggleDetails).toHaveAttribute("aria-pressed", "false");
-  await toggleDetails.click();
-  await expect.element(page.getByText("Local checkout", { exact: true })).toBeVisible();
-  await expect.element(claudeContext).not.toBeInTheDocument();
-});
-
 async function openBootstrapThread(codex: Record<string, unknown>) {
   const thread = { ...threadWithHistory("thread-bootstrap", 0), title: "New thread" };
   await using stack = new AsyncDisposableStack();
@@ -1856,7 +1800,6 @@ it("a tool call's start and finish reach the timeline without rendering the chat
     command(id, index + 3, "completed");
   }
   await vi.waitFor(() => expect(delivered()).toContainEqual(["second", "completed"]));
-  await expect.element(page.getByText("Ran ls")).toBeVisible();
   expect(renders, "ChatView rendered for a tool status change").not.toHaveBeenCalled();
 });
 

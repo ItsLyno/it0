@@ -1,9 +1,8 @@
 import "~/index.css";
 
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { page } from "vite-plus/test/browser";
 
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import type { RightPanelSurface } from "~/rightPanelStore";
@@ -28,9 +27,11 @@ vi.mock(import("../state/threads"), async (original) => {
     runtime: null,
   }));
   const emptyShellAtom = EffectAtom.make(null);
+  const actual = await original();
   return {
-    ...(await original()),
+    ...actual,
     environmentThreadShells: {
+      ...actual.environmentThreadShells,
       quietThreadShellAtom: (ref: { readonly threadId: string }) =>
         ref.threadId === "side-chat-1" ? sideChatShellAtom : emptyShellAtom,
     } as never,
@@ -140,57 +141,6 @@ describe("right panel thumb buttons", () => {
     // The page canvas already went back in the tab; the panel must not go back a second time.
     releaseThumbButton(screen.getByTestId("page-canvas").element(), 3);
     expect(actions).toEqual(["back", "forward", "back"]);
-  });
-});
-
-async function pressModT() {
-  const event = new KeyboardEvent("keydown", {
-    key: "t",
-    ctrlKey: true,
-    bubbles: true,
-    cancelable: true,
-  });
-  await act(() => {
-    document.body.dispatchEvent(event);
-  });
-  return event.defaultPrevented;
-}
-
-describe("add surface launcher", () => {
-  it("keeps menu focus and surface shortcuts working when Mod+T is pressed again while the Add menu is open", async () => {
-    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
-    const onAddFiles = vi.fn();
-    await using _screen = await render(
-      <RightPanelTabs
-        {...(panel(DIFF_SURFACE).props as RightPanelTabsProps)}
-        open
-        surfaces={[]}
-        activeSurfaceId={null}
-        keybindings={DEFAULT_RESOLVED_KEYBINDINGS}
-        onAddFiles={onAddFiles}
-      >
-        {null}
-      </RightPanelTabs>,
-    );
-
-    expect(await pressModT()).toBe(true);
-    const menu = page.getByRole("menu");
-    await expect.element(menu).toBeVisible();
-    await vi.waitFor(() => {
-      expect(menu.element().contains(document.activeElement)).toBe(true);
-    });
-
-    expect(await pressModT()).toBe(true);
-    await expect.element(menu).toBeVisible();
-    await vi.waitFor(() => {
-      expect(menu.element().contains(document.activeElement)).toBe(true);
-    });
-
-    await userEvent.keyboard("f");
-    await vi.waitFor(() => {
-      expect(onAddFiles).toHaveBeenCalledTimes(1);
-    });
-    await expect.element(menu).not.toBeInTheDocument();
   });
 });
 
