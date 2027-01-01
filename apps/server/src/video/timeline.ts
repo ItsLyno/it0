@@ -17,7 +17,7 @@ import {
 } from "@t3tools/contracts/video";
 import { soundDurationMs, soundSyncMs } from "@t3tools/video-runtime/media";
 
-export const PAUSE_MIN_MS = 900;
+const PAUSE_MIN_MS = 900;
 export const SENTENCE_END = /[.!?…]$/u;
 const PAUSE_TOUCH_MS = 80;
 const PAUSE_GUARD_MS = 20;
@@ -64,7 +64,7 @@ export type TimelineOptions = {
   readonly pace?: number | undefined;
 };
 
-export function pausePolicy(pace = 0.5): PausePolicy {
+function pausePolicy(pace = 0.5): PausePolicy {
   const clamped = Math.max(0, Math.min(1, pace));
   const lerp = (calm: number, balanced: number, fast: number) =>
     Math.round(

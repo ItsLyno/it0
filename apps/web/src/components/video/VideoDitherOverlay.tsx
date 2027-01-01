@@ -7,7 +7,7 @@ import { useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 
 const CELL_CSS_PX = 4;
-export const VIDEO_DITHER_REVEAL_MS = 760;
+const VIDEO_DITHER_REVEAL_MS = 760;
 
 const VERTEX_SHADER = `
 attribute vec2 a_position;
@@ -166,7 +166,7 @@ export function ditherRevealMask(
   return t * t * (3 - 2 * t);
 }
 
-export function formatElapsedClock(elapsedMs: number): string {
+function formatElapsedClock(elapsedMs: number): string {
   const totalSeconds = Math.max(0, Math.floor(elapsedMs / 1_000));
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;

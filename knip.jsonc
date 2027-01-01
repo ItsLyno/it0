@@ -4,6 +4,30 @@
   "rules": { "types": "off", "nsTypes": "off" },
   // These executables are supplied by the OS or installed separately from npm.
   "ignoreBinaries": ["eas", "file", "mkfifo", "pkill", "pkg-config", "plutil", "sips"],
+  // Exports only the dropped T3 Code screens used; they stay so upstream merges apply cleanly.
+  "ignoreIssues": {
+    "apps/server/src/telemetry/ProviderDimensions.ts": ["exports"],
+    "apps/web/src/branding.ts": ["exports"],
+    "apps/web/src/components/GitActionsControl.tsx": ["exports"],
+    "apps/web/src/components/WorktreeLayoutApprovalDialogHost.tsx": ["exports"],
+    "apps/web/src/components/settings/CliCommandSettingsRow.tsx": ["exports"],
+    "apps/web/src/components/settings/SettingsPanels.logic.ts": ["exports"],
+    "apps/web/src/components/settings/scopedSettings.ts": ["exports"],
+    "apps/web/src/components/settings/trackedFolders.logic.ts": ["exports"],
+    "apps/web/src/components/sidebar/SidebarChrome.tsx": ["exports"],
+    "apps/web/src/components/sidebar/SidebarUpdatePill.tsx": ["exports"],
+    "apps/web/src/components/sidebar/useUpdateEverything.ts": ["exports"],
+    "apps/web/src/hostedPairing.ts": ["exports"],
+    "apps/web/src/rightPanelStore.ts": ["exports"],
+    "apps/web/src/sidebarProjectGrouping.ts": ["exports"],
+    "apps/web/src/state/npmRelease.ts": ["exports"],
+    "packages/client-runtime/src/device/duoControl.ts": ["exports"],
+    "packages/client-runtime/src/device/phoneScene.ts": ["exports"],
+    "packages/client-runtime/src/state/server.ts": ["exports"],
+    "packages/shared/src/cliRelease.ts": ["exports"],
+    "packages/shared/src/t3ProjectFile.ts": ["exports"],
+    "packages/shared/src/usageMerge.ts": ["exports"],
+  },
   "workspaces": {
     ".": {
       // Keep vendored reference repositories outside the root project.
@@ -116,7 +140,22 @@
     "apps/web": {
       // Worktree setup (scripts/setup-worktree.ts) runs this directly, and evidence
       // fixtures run under node.
-      "entry": ["src/epubPreviewMain.tsx!", "scripts/warm-dep-cache.ts", "test/fixtures/**/*.mjs"],
+      "entry": [
+        "src/epubPreviewMain.tsx!",
+        "scripts/warm-dep-cache.ts",
+        "test/fixtures/**/*.mjs",
+        "scripts/generate-uix-solid-icons.mjs",
+      ],
+      // The video app dropped these T3 Code screens; the files stay so upstream merges apply cleanly.
+      "ignore": [
+        "src/components/chat/ThreadDetailsTasks.tsx",
+        "src/components/chat/ThreadRepositorySections.tsx",
+        "src/components/settings/Project{ActionsList,ActionsSettings,RepositoriesSettings,WorktreeLayoutSettings}.tsx",
+        "src/components/ui/image-generation-loader.tsx",
+        "src/hooks/useT3ProjectFileScripts.ts",
+        "src/threadRepositoryPinsStore.ts",
+      ],
+      "ignoreDependencies": ["@iconify-json/uix-solid"],
       // UI component modules are copied and adapted as cohesive sets. Keep their
       // named subcomponents even before they have callers; the file audit still
       // reports an entire component module when nothing imports it.

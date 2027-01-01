@@ -233,7 +233,7 @@ export const VideoSfxCategory = Schema.Literals([
 ]);
 export type VideoSfxCategory = typeof VideoSfxCategory.Type;
 
-export const VIDEO_SFX_IDS = [
+const VIDEO_SFX_IDS = [
   "hit",
   "whoosh",
   "air-whoosh",

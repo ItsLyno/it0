@@ -1,7 +1,7 @@
 import type { VideoPause, VideoWord } from "@t3tools/contracts/video";
 
-export const ENERGY_FRAME_MS = 10;
-export const PAUSE_DETECT_MIN_MS = 250;
+const ENERGY_FRAME_MS = 10;
+const PAUSE_DETECT_MIN_MS = 250;
 export const SPEECH_AUDIO_VERSION = 2;
 
 const SILENCE_FLOOR_DB = -100;

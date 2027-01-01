@@ -48,7 +48,7 @@ export function splitMediaFileName(name: string): { readonly stem: string; reado
   return { stem: name.slice(0, dot), ext: name.slice(dot) };
 }
 
-export function normalizeRenamedMediaName(currentName: string, draft: string): string | null {
+function normalizeRenamedMediaName(currentName: string, draft: string): string | null {
   const trimmed = draft.trim();
   if (trimmed === "" || trimmed.startsWith(".") || /[/\\]/u.test(trimmed)) return null;
   const { ext } = splitMediaFileName(currentName);
