@@ -21,6 +21,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import * as Ffmpeg from "./Ffmpeg.ts";
 import * as PersonCutout from "./PersonCutout.ts";
 import { runtimeDirectory } from "./runtimeDirectory.ts";
@@ -795,6 +796,40 @@ it.layer(layerStudio)("VideoStudio", (it) => {
     }).pipe(Effect.scoped),
   );
 });
+
+it.effect("masters a quiet recording to -14 LUFS", () =>
+  Effect.gen(function* () {
+    const ffmpeg = yield* Ffmpeg.Ffmpeg;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-video-loudness-" });
+    const source = `${root}/quiet.wav`;
+    const target = `${root}/mastered.wav`;
+    const toneMade = yield* ffmpeg
+      .run([...Ffmpeg.flags("-f lavfi -i sine=frequency=997:duration=5 -af volume=-12dB"), source])
+      .pipe(
+        Effect.as(true),
+        Effect.catchTags({
+          VideoError: (error) =>
+            error.code === "tool_missing" ? Effect.succeed(false) : Effect.fail(error),
+        }),
+      );
+    if (!toneMade) return;
+
+    yield* ffmpeg.normalizeLoudness({ source, target, filters: [], outputArgs: [] });
+
+    const report = yield* ffmpeg.run([
+      "-i",
+      target,
+      ...Ffmpeg.flags("-af ebur128=framelog=quiet -f null -"),
+    ]);
+    expect(Ffmpeg.parseIntegratedLoudness(report)).toBeCloseTo(-14, 0);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Ffmpeg.layer.pipe(Layer.provide(ProcessRunner.layer), Layer.provideMerge(NodeServices.layer)),
+    ),
+  ),
+);
 
 it("parses integrated loudness from an ebur128 summary", () => {
   expect(

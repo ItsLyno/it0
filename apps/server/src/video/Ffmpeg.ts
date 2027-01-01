@@ -140,7 +140,7 @@ const make = Effect.gen(function* () {
       integrated !== undefined && Number.isFinite(integrated) && integrated > -70
         ? [
             `volume=${Math.max(-MAX_GAIN_DB, Math.min(MAX_GAIN_DB, TARGET_LUFS - integrated)).toFixed(2)}dB`,
-            "alimiter=limit=-1.5dB:attack=5:release=50",
+            "alimiter=limit=-1.5dB:attack=5:release=50:level=disabled",
           ]
         : [];
     const chain = [...filters, ...normalize, "aresample=48000"].join(",");
